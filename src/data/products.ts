@@ -2,6 +2,7 @@
 import type { CategoryInfo, MetalVariant, PriceBreakup, Product } from "@/types/jewellery";
 import { computeGst } from "@/lib/formatters";
 import { additionalRawProducts } from "@/data/catalogAdditions";
+import { extraCategories, extraRawProducts } from "@/data/extraCategories";
 
 /**
  * Indicative metal rates per gram (INR) — mock data for a frontend prototype.
@@ -318,7 +319,11 @@ const rawProducts: Omit<Product, "basePrice">[] = [
   },
 ];
 
-export const products: Product[] = [...rawProducts, ...additionalRawProducts].map((p) => ({
+export const products: Product[] = [
+  ...rawProducts,
+  ...additionalRawProducts,
+  ...extraRawProducts,
+].map((p) => ({
   ...p,
   basePrice: lowestPrice(p.variants),
 }));
@@ -368,6 +373,7 @@ export const categories: CategoryInfo[] = [
     blurb: "Complete bridal ensembles",
     image: "/images/categories/bridal.jpg",
   },
+  ...extraCategories,
 ];
 
 export const PROMO_CODES: Record<string, { percent: number; label: string }> = {

@@ -10,7 +10,13 @@ export type CategorySlug =
   | "earrings"
   | "bangles-bracelets"
   | "mangalsutras"
-  | "bridal-sets";
+  | "bridal-sets"
+  | "pendants"
+  | "chains"
+  | "anklets"
+  | "nose-pins"
+  | "maang-tikka"
+  | "mens-jewellery";
 
 export interface MetalVariant {
   id: string;

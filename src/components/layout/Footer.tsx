@@ -4,7 +4,7 @@ import { categories } from "@/data/products";
 
 export default function Footer() {
   return (
-    <footer className="mt-24 border-t border-[#141414]/10 bg-[#141414] text-[#FAF8F5]">
+    <footer className="below-fold mt-24 border-t border-[#141414]/10 bg-[#141414] text-[#FAF8F5]">
       <div className="container-luxury grid gap-10 py-16 md:grid-cols-4">
         <div>
           <h3 className="heading-serif text-2xl font-semibold tracking-[0.12em]">AURELIA</h3>

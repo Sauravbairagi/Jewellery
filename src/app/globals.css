@@ -1,5 +1,4 @@
 /* src/app/globals.css */
-@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 @theme inline {
@@ -22,11 +21,13 @@
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
   }
   body {
     background-color: var(--ivory);
     color: var(--charcoal);
     font-family: "Inter", system-ui, sans-serif;
+    overflow-x: clip;
   }
   h1, h2, h3, h4 {
     font-family: "Cormorant Garamond", Georgia, serif;
@@ -90,6 +91,42 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+@keyframes reelPan {
+  0% {
+    transform: scale(1.02) translate(0%, 0%);
+  }
+  50% {
+    transform: scale(1.12) translate(-2%, -2.5%);
+  }
+  100% {
+    transform: scale(1.06) translate(1.5%, 1%);
+  }
+}
+
+@keyframes reelShimmer {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes reelProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Skip off-screen rendering cost until scrolled into view */
+.below-fold {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 560px;
 }
 
 /* Thin scrollbar */

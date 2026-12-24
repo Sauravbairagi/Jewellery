@@ -3,6 +3,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useMemo } from "react";
 import Badge from "@/components/ui/Badge";
 import AddToBagButton from "@/components/product/AddToBagButton";
 import { computePriceBreakup } from "@/data/products";
@@ -15,10 +16,13 @@ export default function ProductCard({ product }: { product: Product }) {
   const liked = wishlist.includes(product.id);
 
   // Pick the lowest-priced variant so the card price matches what gets added
-  const defaultEntry = product.variants
-    .map((v) => ({ variant: v, price: computePriceBreakup(v).finalPrice }))
-    .reduce((best, curr) => (curr.price < best.price ? curr : best));
-  const { variant: defaultVariant, price: defaultPrice } = defaultEntry;
+  const { variant: defaultVariant, price: defaultPrice } = useMemo(
+    () =>
+      product.variants
+        .map((v) => ({ variant: v, price: computePriceBreakup(v).finalPrice }))
+        .reduce((best, curr) => (curr.price < best.price ? curr : best)),
+    [product.variants]
+  );
 
   return (
     <article className="group relative">

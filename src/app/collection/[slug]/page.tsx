@@ -1,4 +1,5 @@
 // src/app/collection/[slug]/page.tsx
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { getProductsByCategory, categories } from "@/data/products";
 import CollectionClient from "./CollectionClient";
@@ -30,7 +31,13 @@ export default async function CollectionPage({
         <p className="mt-2 max-w-lg text-sm text-[#141414]/60">{category.blurb}</p>
       </header>
 
-      <CollectionClient products={items} activeCategory={category.slug} />
+      <Suspense
+        fallback={
+          <div className="py-12 text-sm text-[#141414]/50">Loading collection…</div>
+        }
+      >
+        <CollectionClient products={items} activeCategory={category.slug} />
+      </Suspense>
     </div>
   );
 }

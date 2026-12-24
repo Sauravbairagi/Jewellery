@@ -5,39 +5,37 @@ import { categories } from "@/data/products";
 
 export default function FeaturedCategories() {
   return (
-    <section className="container-luxury py-16">
-      <div className="mb-10 flex items-end justify-between">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#B89758]">
-            Shop by category
-          </p>
-          <h2 className="heading-serif mt-2 text-4xl font-medium">Curated collections</h2>
-        </div>
+    <section className="container-luxury py-12 md:py-14">
+      <div className="mb-8 text-center">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#B89758]">
+          Curated Collections
+        </p>
+        <h2 className="heading-serif mt-1.5 text-3xl font-medium sm:text-4xl">
+          Shop By Category
+        </h2>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:gap-6">
-        {categories.map((c) => (
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6 lg:gap-4">
+        {categories.map((c, i) => (
           <Link
             key={c.slug}
             href={`/collection/${c.slug}`}
-            className="group relative overflow-hidden rounded-2xl bg-[#efe9df] img-zoom"
+            className="group block text-center"
           >
-            <div className="relative aspect-[4/5]">
+            <div className="relative aspect-[10/11] overflow-hidden rounded-2xl bg-[#efe9df] img-zoom">
               <Image
                 src={c.image}
                 alt={c.label}
                 fill
-                sizes="(max-width: 768px) 50vw, 33vw"
+                loading={i < 6 ? "eager" : "lazy"}
+                decoding="async"
+                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 17vw"
                 className="object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
-              <div className="absolute bottom-0 left-0 p-4 md:p-5">
-                <h3 className="heading-serif text-lg font-semibold text-white md:text-2xl">
-                  {c.label}
-                </h3>
-                <p className="mt-0.5 hidden text-xs text-white/80 sm:block">{c.blurb}</p>
-              </div>
             </div>
+            <h3 className="mt-3 text-sm font-medium tracking-wide text-[#141414] transition-colors group-hover:text-[#B89758] group-hover:underline group-hover:underline-offset-4">
+              {c.label}
+            </h3>
           </Link>
         ))}
       </div>

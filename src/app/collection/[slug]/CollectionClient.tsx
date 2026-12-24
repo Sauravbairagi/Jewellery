@@ -2,6 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import ProductCard from "@/components/product/ProductCard";
 import FilterSidebar, {
   DEFAULT_FILTERS,
@@ -18,7 +19,12 @@ export default function CollectionClient({
   products: Product[];
   activeCategory: string;
 }) {
-  const [filters, setFilters] = useState<FilterState>({ ...DEFAULT_FILTERS });
+  const searchParams = useSearchParams();
+  const initialOccasion = searchParams.get("occasion");
+  const [filters, setFilters] = useState<FilterState>(() => ({
+    ...DEFAULT_FILTERS,
+    occasions: initialOccasion ? [initialOccasion] : [],
+  }));
   const [sortBy, setSortBy] = useState<SortKey>("featured");
 
   const filtered = useMemo(() => {

@@ -165,15 +165,15 @@ function ProfileContent() {
         </div>
       </section>
 
-      {/* Tabs */}
-      <div className="mt-8 flex gap-2 overflow-x-auto border-b border-[#141414]/10 pb-px">
+      {/* Tabs (horizontally scrollable, scrollbar hidden) */}
+      <div className="mt-8 flex gap-2 overflow-x-auto border-b border-[#141414]/10 pb-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {TABS.map((t) => {
           const active = tab === t.id;
           return (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+              className={`shrink-0 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
                 active
                   ? "border-[#B89758] text-[#141414]"
                   : "border-transparent text-[#141414]/50 hover:text-[#141414]"
@@ -203,7 +203,12 @@ function ProfileContent() {
                 </p>
               </div>
               {!editing && (
-                <Button variant="outline" size="sm" onClick={startEditing}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={startEditing}
+                  className="shrink-0 whitespace-nowrap"
+                >
                   Edit Profile
                 </Button>
               )}

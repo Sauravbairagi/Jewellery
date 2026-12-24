@@ -54,7 +54,7 @@ export default function MobileFloatingNav() {
           <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B89758]">
             Collections
           </p>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid max-h-[55vh] grid-cols-2 gap-1.5 overflow-y-auto">
             {categories.map((c) => {
               const active = pathname === `/collection/${c.slug}`;
               return (

@@ -6,12 +6,29 @@ import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { useStore } from "@/lib/store";
 import NavbarSearch from "@/components/layout/NavbarSearch";
-import { categories } from "@/data/products";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Home", shortLabel: "Home", isBridal: false },
+  { href: "/collection/rings", label: "Rings", shortLabel: "Rings", isBridal: false },
+  { href: "/collection/necklaces", label: "Necklaces", shortLabel: "Necklaces", isBridal: false },
+  { href: "/collection/earrings", label: "Earrings", shortLabel: "Earrings", isBridal: false },
+  {
+    href: "/collection/bangles-bracelets",
+    label: "Bangles & Bracelets",
+    shortLabel: "Bangles",
+    isBridal: false,
+  },
+  {
+    href: "/collection/mangalsutras",
+    label: "Mangalsutras",
+    shortLabel: "Mangalsutras",
+    isBridal: false,
+  },
+  { href: "/collection/bridal-sets", label: "Bridal", shortLabel: "Bridal", isBridal: true },
+];
 
 export default function Navbar() {
   const pathname = usePathname();
-  const isHome = pathname === "/";
-
   const { cartCount, wishlist, orders, profile, clearProfile } = useStore();
   const [profileOpen, setProfileOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -33,118 +50,49 @@ export default function Navbar() {
   const greeting = firstName ? `Hi, ${firstName}` : "Aurelia Guest";
   const subtitle = profile.email.trim() || "Manage your account";
 
-  const secondaryNavItems = [
-    { href: "/", label: "Home", shortLabel: "Home", isBridal: false },
-    { href: "/collection/rings", label: "Rings", shortLabel: "Rings", isBridal: false },
-    { href: "/collection/necklaces", label: "Necklaces", shortLabel: "Necklaces", isBridal: false },
-    { href: "/collection/earrings", label: "Earrings", shortLabel: "Earrings", isBridal: false },
-    {
-      href: "/collection/bangles-bracelets",
-      label: "Bangles & Bracelets",
-      shortLabel: "Bangles",
-      isBridal: false,
-    },
-    {
-      href: "/collection/mangalsutras",
-      label: "Mangalsutras",
-      shortLabel: "Mangalsutras",
-      isBridal: false,
-    },
-    { href: "/collection/bridal-sets", label: "Bridal", shortLabel: "Bridal", isBridal: true },
-  ];
-
   return (
     <header className="sticky top-0 z-50 border-b border-[#141414]/8 bg-[#FAF8F5]/95 backdrop-blur-md">
       <div className="container-luxury flex h-16 items-center justify-between gap-4">
-        {/* Left: mobile brand logo (no hamburger) OR desktop left nav / logo */}
-        <div className="flex items-center gap-4">
-          <Link href="/" className="lg:hidden">
-            <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
-              AURELIA
-            </span>
-          </Link>
+        {/* Left: consistent brand logo across all pages & viewports */}
+        <Link href="/" className="shrink-0">
+          <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
+            AURELIA
+          </span>
+        </Link>
 
-          {isHome ? (
-            <nav className="hidden items-center gap-4 lg:flex xl:gap-6">
-              {categories.slice(0, 4).map((c) => (
-                <Link
-                  key={c.slug}
-                  href={`/collection/${c.slug}`}
-                  className="whitespace-nowrap text-[13px] font-medium tracking-wide text-[#141414]/80 transition-colors hover:text-[#B89758]"
-                >
-                  {c.slug === "bangles-bracelets" ? (
-                    <>
-                      <span className="xl:hidden">Bangles</span>
-                      <span className="hidden xl:inline">{c.label}</span>
-                    </>
-                  ) : (
-                    c.label
-                  )}
-                </Link>
-              ))}
+        {/* Center: consistent desktop navigation links on every page */}
+        <nav
+          aria-label="Categories"
+          className="hidden items-center gap-3.5 lg:flex xl:gap-5"
+        >
+          {NAV_ITEMS.map((item) => {
+            const active = pathname === item.href;
+            return (
               <Link
-                href="/collection/bridal-sets"
-                className="whitespace-nowrap text-[13px] font-medium tracking-wide text-[#B89758] transition-colors hover:opacity-80"
+                key={item.href}
+                href={item.href}
+                className={`relative whitespace-nowrap py-1 text-[13px] font-medium tracking-wide transition-colors ${
+                  active
+                    ? "text-[#141414]"
+                    : item.isBridal
+                    ? "text-[#B89758] hover:opacity-80"
+                    : "text-[#141414]/70 hover:text-[#B89758]"
+                }`}
               >
-                Bridal
+                <span className="xl:hidden">{item.shortLabel}</span>
+                <span className="hidden xl:inline">{item.label}</span>
+                {active && (
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#B89758]" />
+                )}
               </Link>
-            </nav>
-          ) : (
-            <Link href="/" className="hidden lg:block">
-              <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
-                AURELIA
-              </span>
-            </Link>
-          )}
-        </div>
-
-        {/* Center: desktop only (logo on home, horizontal menu items on inner pages) */}
-        {isHome ? (
-          <Link href="/" className="absolute left-1/2 hidden -translate-x-1/2 lg:block">
-            <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
-              AURELIA
-            </span>
-          </Link>
-        ) : (
-          <nav
-            aria-label="Categories"
-            className="hidden items-center gap-3.5 lg:flex xl:gap-5"
-          >
-            {secondaryNavItems.map((item) => {
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`relative whitespace-nowrap py-1 text-[13px] font-medium tracking-wide transition-colors ${
-                    active
-                      ? "text-[#141414]"
-                      : item.isBridal
-                      ? "text-[#B89758] hover:opacity-80"
-                      : "text-[#141414]/70 hover:text-[#B89758]"
-                  }`}
-                >
-                  <span className="xl:hidden">{item.shortLabel}</span>
-                  <span className="hidden xl:inline">{item.label}</span>
-                  {active && (
-                    <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#B89758]" />
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-        )}
+            );
+          })}
+        </nav>
 
         {/* Right: Mobile shows ONLY Cart & Wishlist (Wishlist in profile slot).
                    Desktop shows Inline Search + Wishlist + Cart + Profile hover dropdown. */}
         <div className="flex items-center gap-4">
-          <NavbarSearch
-            className={
-              isHome
-                ? "hidden lg:block lg:w-44 xl:w-56"
-                : "hidden lg:block lg:w-36 xl:w-52"
-            }
-          />
+          <NavbarSearch className="hidden lg:block lg:w-36 xl:w-52" />
 
           {/* Desktop Wishlist (before Cart) */}
           <Link
