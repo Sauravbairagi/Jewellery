@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/collection/layout,_N_T_/collection/[slug]/layout,_N_T_/collection/[slug]/page,_N_T_/collection/rings"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/collection/$d$slug/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 114752,
+    "slots": {
+      "children": {
+        "hints": 114784,
+        "slots": {
+          "children": {
+            "hints": 114784,
+            "slots": {
+              "children": {
+                "hints": 114848,
+                "slots": null
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/d31ddaa7f6fdcf10391528b2c240f6ef904d22227e096a7360b82a72229cdb57/$/collection/rings",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/collection/[slug]/page"
+    },
+    "isFallback": false
+  }
+}

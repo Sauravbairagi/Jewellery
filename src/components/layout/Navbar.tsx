@@ -1,0 +1,317 @@
+// src/components/layout/Navbar.tsx
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useRef, useState } from "react";
+import { useStore } from "@/lib/store";
+import NavbarSearch from "@/components/layout/NavbarSearch";
+import { categories } from "@/data/products";
+
+export default function Navbar() {
+  const pathname = usePathname();
+  const isHome = pathname === "/";
+
+  const { cartCount, wishlist, orders, profile, clearProfile } = useStore();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openProfileMenu = () => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setProfileOpen(true);
+  };
+
+  const scheduleCloseProfileMenu = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setProfileOpen(false), 120);
+  };
+
+  const firstName = profile.fullName.trim().split(" ")[0];
+  const greeting = firstName ? `Hi, ${firstName}` : "Aurelia Guest";
+  const subtitle = profile.email.trim() || "Manage your account";
+
+  const secondaryNavItems = [
+    { href: "/", label: "Home", shortLabel: "Home", isBridal: false },
+    { href: "/collection/rings", label: "Rings", shortLabel: "Rings", isBridal: false },
+    { href: "/collection/necklaces", label: "Necklaces", shortLabel: "Necklaces", isBridal: false },
+    { href: "/collection/earrings", label: "Earrings", shortLabel: "Earrings", isBridal: false },
+    {
+      href: "/collection/bangles-bracelets",
+      label: "Bangles & Bracelets",
+      shortLabel: "Bangles",
+      isBridal: false,
+    },
+    {
+      href: "/collection/mangalsutras",
+      label: "Mangalsutras",
+      shortLabel: "Mangalsutras",
+      isBridal: false,
+    },
+    { href: "/collection/bridal-sets", label: "Bridal", shortLabel: "Bridal", isBridal: true },
+  ];
+
+  return (
+    <header className="sticky top-0 z-50 border-b border-[#141414]/8 bg-[#FAF8F5]/95 backdrop-blur-md">
+      <div className="container-luxury flex h-16 items-center justify-between gap-4">
+        {/* Left: mobile brand logo (no hamburger) OR desktop left nav / logo */}
+        <div className="flex items-center gap-4">
+          <Link href="/" className="lg:hidden">
+            <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
+              AURELIA
+            </span>
+          </Link>
+
+          {isHome ? (
+            <nav className="hidden items-center gap-4 lg:flex xl:gap-6">
+              {categories.slice(0, 4).map((c) => (
+                <Link
+                  key={c.slug}
+                  href={`/collection/${c.slug}`}
+                  className="whitespace-nowrap text-[13px] font-medium tracking-wide text-[#141414]/80 transition-colors hover:text-[#B89758]"
+                >
+                  {c.slug === "bangles-bracelets" ? (
+                    <>
+                      <span className="xl:hidden">Bangles</span>
+                      <span className="hidden xl:inline">{c.label}</span>
+                    </>
+                  ) : (
+                    c.label
+                  )}
+                </Link>
+              ))}
+              <Link
+                href="/collection/bridal-sets"
+                className="whitespace-nowrap text-[13px] font-medium tracking-wide text-[#B89758] transition-colors hover:opacity-80"
+              >
+                Bridal
+              </Link>
+            </nav>
+          ) : (
+            <Link href="/" className="hidden lg:block">
+              <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
+                AURELIA
+              </span>
+            </Link>
+          )}
+        </div>
+
+        {/* Center: desktop only (logo on home, horizontal menu items on inner pages) */}
+        {isHome ? (
+          <Link href="/" className="absolute left-1/2 hidden -translate-x-1/2 lg:block">
+            <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
+              AURELIA
+            </span>
+          </Link>
+        ) : (
+          <nav
+            aria-label="Categories"
+            className="hidden items-center gap-3.5 lg:flex xl:gap-5"
+          >
+            {secondaryNavItems.map((item) => {
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`relative whitespace-nowrap py-1 text-[13px] font-medium tracking-wide transition-colors ${
+                    active
+                      ? "text-[#141414]"
+                      : item.isBridal
+                      ? "text-[#B89758] hover:opacity-80"
+                      : "text-[#141414]/70 hover:text-[#B89758]"
+                  }`}
+                >
+                  <span className="xl:hidden">{item.shortLabel}</span>
+                  <span className="hidden xl:inline">{item.label}</span>
+                  {active && (
+                    <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#B89758]" />
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+
+        {/* Right: Mobile shows ONLY Cart & Wishlist (Wishlist in profile slot).
+                   Desktop shows Inline Search + Wishlist + Cart + Profile hover dropdown. */}
+        <div className="flex items-center gap-4">
+          <NavbarSearch
+            className={
+              isHome
+                ? "hidden lg:block lg:w-44 xl:w-56"
+                : "hidden lg:block lg:w-36 xl:w-52"
+            }
+          />
+
+          {/* Desktop Wishlist (before Cart) */}
+          <Link
+            href="/wishlist"
+            aria-label="Wishlist"
+            className="relative hidden text-[#141414] transition-opacity hover:opacity-60 lg:block"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z" />
+            </svg>
+            {wishlist.length > 0 && (
+              <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B89758] px-1 text-[9px] font-bold text-white">
+                {wishlist.length}
+              </span>
+            )}
+          </Link>
+
+          {/* Cart (both mobile and desktop) */}
+          <Link
+            href="/cart"
+            aria-label="Cart"
+            className="relative text-[#141414] transition-opacity hover:opacity-60"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M6 7h12l1 13H5L6 7Z" />
+              <path d="M9 7a3 3 0 0 1 6 0" />
+            </svg>
+            {cartCount > 0 && (
+              <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#141414] px-1 text-[9px] font-bold text-white">
+                {cartCount}
+              </span>
+            )}
+          </Link>
+
+          {/* Mobile Wishlist (placed in the rightmost Profile slot) */}
+          <Link
+            href="/wishlist"
+            aria-label="Wishlist"
+            className="relative text-[#141414] transition-opacity hover:opacity-60 lg:hidden"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z" />
+            </svg>
+            {wishlist.length > 0 && (
+              <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B89758] px-1 text-[9px] font-bold text-white">
+                {wishlist.length}
+              </span>
+            )}
+          </Link>
+
+          {/* Desktop Profile hover dropdown (moved to bottom floating bar on mobile) */}
+          <div
+            className="relative hidden lg:block"
+            onMouseEnter={openProfileMenu}
+            onMouseLeave={scheduleCloseProfileMenu}
+          >
+            <Link
+              href="/profile"
+              aria-label="Profile"
+              aria-expanded={profileOpen}
+              onFocus={openProfileMenu}
+              className="flex items-center text-[#141414] transition-opacity hover:opacity-60"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4 20c1.8-3.8 5-5.5 8-5.5s6.2 1.7 8 5.5" />
+              </svg>
+            </Link>
+
+            {profileOpen && (
+              <div className="absolute right-0 top-full z-50 w-60 pt-3">
+                <div className="animate-[fadeIn_160ms_ease-out] overflow-hidden rounded-2xl border border-[#141414]/10 bg-white shadow-xl">
+                  <div className="border-b border-[#141414]/8 px-4 py-3.5">
+                    <p className="truncate text-sm font-semibold text-[#141414]">
+                      {greeting}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-[#141414]/50">
+                      {subtitle}
+                    </p>
+                  </div>
+
+                  <nav className="py-1.5 text-[13px]">
+                    <Link
+                      href="/profile"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-[#141414]/85 transition-colors hover:bg-[#FAF8F5] hover:text-[#141414]"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-[#141414]/60">
+                        <circle cx="12" cy="8" r="4" />
+                        <path d="M4 20c1.8-3.8 5-5.5 8-5.5s6.2 1.7 8 5.5" />
+                      </svg>
+                      <span>My Profile</span>
+                    </Link>
+
+                    <Link
+                      href="/profile?tab=orders"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center justify-between px-4 py-2.5 text-[#141414]/85 transition-colors hover:bg-[#FAF8F5] hover:text-[#141414]"
+                    >
+                      <span className="flex items-center gap-3">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-[#141414]/60">
+                          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+                          <path d="m3.3 7 8.7 5 8.7-5M12 22V12" />
+                        </svg>
+                        <span>My Orders</span>
+                      </span>
+                      {orders.length > 0 && (
+                        <span className="rounded-full bg-[#B89758]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B89758]">
+                          {orders.length}
+                        </span>
+                      )}
+                    </Link>
+
+                    <Link
+                      href="/wishlist"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center justify-between px-4 py-2.5 text-[#141414]/85 transition-colors hover:bg-[#FAF8F5] hover:text-[#141414]"
+                    >
+                      <span className="flex items-center gap-3">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-[#141414]/60">
+                          <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z" />
+                        </svg>
+                        <span>My Wishlist</span>
+                      </span>
+                      {wishlist.length > 0 && (
+                        <span className="rounded-full bg-[#B89758]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B89758]">
+                          {wishlist.length}
+                        </span>
+                      )}
+                    </Link>
+
+                    <Link
+                      href="/profile?tab=addresses"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-[#141414]/85 transition-colors hover:bg-[#FAF8F5] hover:text-[#141414]"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-[#141414]/60">
+                        <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                        <circle cx="12" cy="10" r="3" />
+                      </svg>
+                      <span>My Addresses</span>
+                    </Link>
+                  </nav>
+
+                  <div className="border-t border-[#141414]/8 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearProfile();
+                        setProfileOpen(false);
+                      }}
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50/70"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                        <path d="m16 17 5-5-5-5" />
+                        <path d="M21 12H9" />
+                      </svg>
+                      <span>Logout</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
