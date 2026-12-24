@@ -68,6 +68,8 @@ export interface CartItem {
   productId: string;
   productSlug: string;
   variantId: string;
+  /** Backend cart line-item _id when synced with /api/v1/cart */
+  apiItemId?: string;
   name: string;
   variantLabel: string;
   image: string;
@@ -104,12 +106,17 @@ export interface UserProfile {
 
 export interface Order {
   id: string;
+  /** Backend Mongo _id when fetched from /api/v1/orders */
+  apiId?: string;
   placedAt: string;
-  status: "Confirmed" | "Crafting" | "Shipped" | "Delivered";
+  status: "Confirmed" | "Crafting" | "Shipped" | "Delivered" | "Cancelled";
   items: CartItem[];
   subtotal: number;
   discount: number;
   total: number;
   promoCode: string | null;
   shippingAddress: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  carrier?: string;
 }

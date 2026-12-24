@@ -3,22 +3,34 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import ProductCard from "@/components/product/ProductCard";
 import { products } from "@/data/products";
 import { formatINR } from "@/lib/formatters";
-import { useStore } from "@/lib/store";
-import type { SavedAddress, UserProfile } from "@/types/jewellery";
+import { isMongoId, useStore } from "@/lib/store";
+import { appointmentsApi, ordersApi, supportApi } from "@/lib/api/services";
+import { ApiError } from "@/lib/api/client";
+import type { ApiAppointment, ApiSupportTicket } from "@/lib/api/types";
+import type { Order, SavedAddress, UserProfile } from "@/types/jewellery";
 
-type TabId = "details" | "addresses" | "orders" | "wishlist" | "concierge";
+type TabId =
+  | "details"
+  | "addresses"
+  | "orders"
+  | "appointments"
+  | "support"
+  | "wishlist"
+  | "concierge";
 
 const TABS: { id: TabId; label: string }[] = [
   { id: "details", label: "Personal Details" },
   { id: "addresses", label: "Addresses" },
   { id: "orders", label: "Orders" },
+  { id: "appointments", label: "Appointments" },
+  { id: "support", label: "Support" },
   { id: "wishlist", label: "Wishlist" },
   { id: "concierge", label: "Assurance & Concierge" },
 ];
@@ -30,6 +42,9 @@ function ProfileContent() {
   const tab: TabId = TABS.some((t) => t.id === tabParam) ? tabParam! : "details";
 
   const {
+    authUser,
+    isAuthenticated,
+    logout,
     profile,
     updateProfile,
     addresses,
@@ -37,6 +52,7 @@ function ProfileContent() {
     removeAddress,
     setDefaultAddress,
     orders,
+    refreshAccountData,
     wishlist,
     cartCount,
   } = useStore();
@@ -49,6 +65,27 @@ function ProfileContent() {
   };
   const [editing, setEditing] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [actionMsg, setActionMsg] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  // Order action modal/panel state
+  const [orderInfo, setOrderInfo] = useState<Record<string, string>>({});
+
+  // Appointments state
+  const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
+  const [apptDate, setApptDate] = useState("");
+  const [apptSlot, setApptSlot] = useState("11:00 AM - 12:00 PM");
+  const [apptType, setApptType] = useState("consultation");
+  const [apptNotes, setApptNotes] = useState("");
+
+  // Support tickets state
+  const [tickets, setTickets] = useState<ApiSupportTicket[]>([]);
+  const [ticketCategory, setTicketCategory] =
+    useState<NonNullable<ApiSupportTicket["category"]>>("order");
+  const [ticketPriority, setTicketPriority] =
+    useState<NonNullable<ApiSupportTicket["priority"]>>("medium");
+  const [ticketSubject, setTicketSubject] = useState("");
+  const [ticketDesc, setTicketDesc] = useState("");
 
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [addrForm, setAddrForm] = useState<Omit<SavedAddress, "id">>({
@@ -62,8 +99,24 @@ function ProfileContent() {
     isDefault: true,
   });
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    if (tab === "appointments") {
+      appointmentsApi
+        .list()
+        .then((res) => setAppointments(res.appointments || []))
+        .catch(() => {});
+    }
+    if (tab === "support") {
+      supportApi
+        .list()
+        .then((res) => setTickets(res.tickets || []))
+        .catch(() => {});
+    }
+  }, [isAuthenticated, tab]);
+
   const savedProducts = products.filter((p) => wishlist.includes(p.id));
-  const displayName = profile.fullName.trim() || "Aurelia Guest";
+  const displayName = authUser?.name || profile.fullName.trim() || "Aurelia Guest";
   const initials = displayName
     .split(" ")
     .filter(Boolean)
@@ -75,20 +128,26 @@ function ProfileContent() {
     setDraft(profile);
     setEditing(true);
     setSavedNotice(false);
+    setActionError("");
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile(draft);
-    setEditing(false);
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 3000);
+    setActionError("");
+    try {
+      await updateProfile(draft);
+      setEditing(false);
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 3000);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not save profile.");
+    }
   };
 
-  const handleAddAddress = (e: React.FormEvent) => {
+  const handleAddAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addrForm.recipient.trim() || !addrForm.line1.trim() || !addrForm.city.trim()) return;
-    addAddress(addrForm);
+    await addAddress(addrForm);
     setAddrForm({
       label: "Home",
       recipient: "",
@@ -102,6 +161,97 @@ function ProfileContent() {
     setShowAddressForm(false);
   };
 
+  const runOrderAction = async (
+    order: Order,
+    action: "track" | "invoice" | "cancel" | "return" | "exchange"
+  ) => {
+    setActionError("");
+    setActionMsg("");
+    const apiId = order.apiId;
+    if (!isAuthenticated || !apiId || !isMongoId(apiId)) {
+      setActionError("Sign in with a backend order to run this action.");
+      return;
+    }
+
+    try {
+      if (action === "track") {
+        const res = await ordersApi.getTracking(apiId);
+        setOrderInfo((prev) => ({
+          ...prev,
+          [order.id]: `Tracking: ${JSON.stringify(res).slice(0, 140)}`,
+        }));
+      } else if (action === "invoice") {
+        const res = await ordersApi.getInvoice(apiId);
+        setOrderInfo((prev) => ({
+          ...prev,
+          [order.id]: `Invoice ready: ${JSON.stringify(res.invoice).slice(0, 140)}`,
+        }));
+      } else if (action === "cancel") {
+        await ordersApi.cancel(apiId, "Customer requested cancellation");
+        setActionMsg(`Order ${order.id} cancelled.`);
+        await refreshAccountData();
+      } else if (action === "return") {
+        const res = await ordersApi.requestReturn(apiId, "Product return requested by customer");
+        setActionMsg(`Return requested (${res.returnRequest?._id || "submitted"}).`);
+      } else if (action === "exchange") {
+        const res = await ordersApi.requestExchange(apiId, "Requesting exchange via profile");
+        setActionMsg(`Exchange requested (${res.exchangeRequest?._id || "submitted"}).`);
+      }
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Order action failed.");
+    }
+  };
+
+  const handleBookAppointment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError("");
+    setActionMsg("");
+    try {
+      const res = await appointmentsApi.create({
+        type: apptType,
+        preferredDate: apptDate,
+        timeSlot: apptSlot,
+        storeLocation: "Virtual Video Call",
+        notes: apptNotes.trim() || undefined,
+      });
+      setAppointments((prev) => [res.appointment, ...prev]);
+      setApptNotes("");
+      setActionMsg("Appointment booked successfully.");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not book appointment.");
+    }
+  };
+
+  const handleCancelAppointment = async (id: string) => {
+    try {
+      const res = await appointmentsApi.cancel(id);
+      setAppointments((prev) => prev.map((a) => (a._id === id ? res.appointment : a)));
+      setActionMsg("Appointment cancelled.");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not cancel appointment.");
+    }
+  };
+
+  const handleCreateTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError("");
+    setActionMsg("");
+    try {
+      const res = await supportApi.create({
+        category: ticketCategory,
+        priority: ticketPriority,
+        subject: ticketSubject.trim(),
+        description: ticketDesc.trim(),
+      });
+      setTickets((prev) => [res.ticket, ...prev]);
+      setTicketSubject("");
+      setTicketDesc("");
+      setActionMsg("Support ticket created.");
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not create ticket.");
+    }
+  };
+
   return (
     <div className="container-luxury py-12">
       {/* Breadcrumb */}
@@ -113,11 +263,30 @@ function ProfileContent() {
         <span className="text-[#141414]/70">My Profile</span>
       </nav>
 
+      {/* Sign-in prompt when browsing as guest */}
+      {!isAuthenticated && (
+        <div className="mb-6 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#B89758]/35 bg-[#f7f2e8] px-5 py-4 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-sm font-semibold text-[#141414]">
+              Sign in to sync your Aurelia account
+            </p>
+            <p className="mt-0.5 text-xs text-[#141414]/60">
+              Connect your profile, addresses, orders, appointments and support tickets with the server.
+            </p>
+          </div>
+          <Link href="/auth?next=/profile" className="shrink-0">
+            <Button variant="gold" size="sm">
+              Sign In / Register
+            </Button>
+          </Link>
+        </div>
+      )}
+
       {/* Profile Header Card */}
       <section className="rounded-3xl bg-[#141414] p-6 text-[#FAF8F5] sm:p-8">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-[#B89758]/60 bg-[#B89758]/15 text-2xl font-medium text-[#B89758] heading-serif sm:h-20 sm:w-20 sm:text-3xl">
+            <div className="heading-serif flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-[#B89758]/60 bg-[#B89758]/15 text-2xl font-medium text-[#B89758] sm:h-20 sm:w-20 sm:text-3xl">
               {initials || "A"}
             </div>
             <div>
@@ -125,13 +294,26 @@ function ProfileContent() {
                 <h1 className="heading-serif text-3xl font-medium sm:text-4xl">
                   {displayName}
                 </h1>
-                <Badge tone="gold">Aurelia Privé</Badge>
+                <Badge tone="gold">{isAuthenticated ? "Verified Member" : "Guest"}</Badge>
               </div>
               <p className="mt-1 text-sm text-[#FAF8F5]/65">
-                {profile.email || "Add your email and details for a personalized experience."}
+                {authUser?.email ||
+                  profile.email ||
+                  "Add your email and details for a personalized experience."}
               </p>
-              {profile.phone && (
-                <p className="mt-0.5 text-xs text-[#FAF8F5]/50">{profile.phone}</p>
+              {(authUser?.phone || profile.phone) && (
+                <p className="mt-0.5 text-xs text-[#FAF8F5]/50">
+                  {authUser?.phone || profile.phone}
+                </p>
+              )}
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => void logout(false)}
+                  className="mt-2 text-xs text-[#e5cfa1] underline hover:opacity-80"
+                >
+                  Sign out
+                </button>
               )}
             </div>
           </div>
@@ -172,7 +354,11 @@ function ProfileContent() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setActionMsg("");
+                setActionError("");
+                setTab(t.id);
+              }}
               className={`shrink-0 whitespace-nowrap border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
                 active
                   ? "border-[#B89758] text-[#141414]"
@@ -190,16 +376,29 @@ function ProfileContent() {
         })}
       </div>
 
+      {actionMsg && (
+        <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          {actionMsg}
+        </div>
+      )}
+      {actionError && (
+        <div className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+          {actionError}
+        </div>
+      )}
+
       {/* Tab Body */}
       <div className="mt-8">
         {/* Personal Details */}
         {tab === "details" && (
           <section className="max-w-2xl rounded-3xl border border-[#141414]/10 bg-white p-6 sm:p-8">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="heading-serif text-2xl font-medium">Personal Details</h2>
                 <p className="mt-1 text-xs text-[#141414]/55">
-                  Saved locally in your browser for quick checkout and size preferences.
+                  {isAuthenticated
+                    ? "Synced with your Aurelia account (PATCH /users/me)."
+                    : "Saved locally in your browser until you sign in."}
                 </p>
               </div>
               {!editing && (
@@ -295,9 +494,9 @@ function ProfileContent() {
             ) : (
               <dl className="mt-6 grid gap-5 sm:grid-cols-2">
                 {[
-                  ["Full Name", profile.fullName || "Not set"],
-                  ["Email Address", profile.email || "Not set"],
-                  ["Phone Number", profile.phone || "Not set"],
+                  ["Full Name", authUser?.name || profile.fullName || "Not set"],
+                  ["Email Address", authUser?.email || profile.email || "Not set"],
+                  ["Phone Number", authUser?.phone || profile.phone || "Not set"],
                   ["Preferred Ring Size", profile.ringSize || "Not set"],
                   ["Special Occasion Date", profile.occasionDate || "Not set"],
                 ].map(([label, val]) => (
@@ -418,7 +617,7 @@ function ProfileContent() {
                     className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   />
                 </div>
-                <div className="sm:col-span-2 flex gap-3">
+                <div className="flex gap-3 sm:col-span-2">
                   <Button type="submit" variant="primary" size="md">
                     Save Address
                   </Button>
@@ -448,7 +647,7 @@ function ProfileContent() {
                         {addr.isDefault && <Badge tone="gold">Default</Badge>}
                       </div>
                       <button
-                        onClick={() => removeAddress(addr.id)}
+                        onClick={() => void removeAddress(addr.id)}
                         className="text-xs text-[#141414]/40 hover:text-red-600"
                       >
                         Remove
@@ -461,7 +660,7 @@ function ProfileContent() {
                     <p className="mt-1 text-xs text-[#141414]/50">Phone: {addr.phone}</p>
                     {!addr.isDefault && (
                       <button
-                        onClick={() => setDefaultAddress(addr.id)}
+                        onClick={() => void setDefaultAddress(addr.id)}
                         className="mt-3 text-xs font-medium text-[#B89758] underline"
                       >
                         Set as default
@@ -502,7 +701,8 @@ function ProfileContent() {
                         Order {order.id}
                       </p>
                       <p className="text-xs text-[#141414]/50">
-                        Placed {new Date(order.placedAt).toLocaleDateString("en-IN", {
+                        Placed{" "}
+                        {new Date(order.placedAt).toLocaleDateString("en-IN", {
                           day: "numeric",
                           month: "short",
                           year: "numeric",
@@ -510,7 +710,9 @@ function ProfileContent() {
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <Badge tone="gold">{order.status}</Badge>
+                      <Badge tone={order.status === "Cancelled" ? "dark" : "gold"}>
+                        {order.status}
+                      </Badge>
                       <span className="heading-serif text-xl font-semibold text-[#141414]">
                         {formatINR(order.total)}
                       </span>
@@ -528,7 +730,7 @@ function ProfileContent() {
                             className="object-cover"
                           />
                         </div>
-                        <div className="flex-1 min-w-0">
+                        <div className="min-w-0 flex-1">
                           <Link
                             href={`/product/${item.productSlug}`}
                             className="text-sm font-medium text-[#141414] hover:text-[#B89758]"
@@ -548,8 +750,242 @@ function ProfileContent() {
                   <p className="mt-4 border-t border-[#141414]/8 pt-3 text-xs text-[#141414]/50">
                     Shipping to: {order.shippingAddress}
                   </p>
+
+                  {order.trackingUrl && (
+                    <a
+                      href={order.trackingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 inline-block text-xs font-medium text-[#B89758] underline"
+                    >
+                      Track ({order.carrier || "Courier"}: {order.trackingNumber}) →
+                    </a>
+                  )}
+
+                  {isAuthenticated && order.apiId && isMongoId(order.apiId) && (
+                    <div className="mt-3 flex flex-wrap gap-2 border-t border-[#141414]/8 pt-3">
+                      <Button size="sm" variant="outline" onClick={() => void runOrderAction(order, "track")}>
+                        Track
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => void runOrderAction(order, "invoice")}>
+                        Invoice
+                      </Button>
+                      {order.status !== "Cancelled" && (
+                        <Button size="sm" variant="ghost" onClick={() => void runOrderAction(order, "cancel")}>
+                          Cancel
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => void runOrderAction(order, "return")}>
+                        Request Return
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => void runOrderAction(order, "exchange")}>
+                        Request Exchange
+                      </Button>
+                    </div>
+                  )}
+
+                  {orderInfo[order.id] && (
+                    <p className="mt-2 rounded-lg bg-[#FAF8F5] px-3 py-2 text-[11px] text-[#141414]/70">
+                      {orderInfo[order.id]}
+                    </p>
+                  )}
                 </article>
               ))
+            )}
+          </section>
+        )}
+
+        {/* Appointments */}
+        {tab === "appointments" && (
+          <section className="max-w-3xl space-y-6">
+            <h2 className="heading-serif text-2xl font-medium">My Appointments</h2>
+            {!isAuthenticated ? (
+              <div className="rounded-3xl border border-dashed border-[#141414]/20 py-14 text-center">
+                <p className="text-sm text-[#141414]/60">
+                  Sign in to book and manage private jewellery consultations.
+                </p>
+                <Link href="/auth?next=/profile?tab=appointments" className="mt-4 inline-block">
+                  <Button variant="gold" size="sm">Sign In</Button>
+                </Link>
+              </div>
+            ) : (
+              <>
+                <form
+                  onSubmit={handleBookAppointment}
+                  className="grid gap-4 rounded-3xl border border-[#141414]/10 bg-white p-6 sm:grid-cols-2"
+                >
+                  <select
+                    value={apptType}
+                    onChange={(e) => setApptType(e.target.value)}
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+                  >
+                    <option value="consultation">Virtual Consultation</option>
+                    <option value="bridal">Bridal Styling</option>
+                    <option value="custom">Custom Design</option>
+                    <option value="store_visit">Boutique Visit</option>
+                  </select>
+                  <input
+                    required
+                    type="date"
+                    value={apptDate}
+                    onChange={(e) => setApptDate(e.target.value)}
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+                  />
+                  <select
+                    value={apptSlot}
+                    onChange={(e) => setApptSlot(e.target.value)}
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+                  >
+                    <option>10:00 AM - 11:00 AM</option>
+                    <option>11:00 AM - 12:00 PM</option>
+                    <option>02:00 PM - 03:00 PM</option>
+                    <option>04:00 PM - 05:00 PM</option>
+                  </select>
+                  <input
+                    value={apptNotes}
+                    onChange={(e) => setApptNotes(e.target.value)}
+                    placeholder="Notes (optional)"
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+                  />
+                  <div className="sm:col-span-2">
+                    <Button type="submit" variant="primary" size="sm">
+                      Book Appointment
+                    </Button>
+                  </div>
+                </form>
+
+                {appointments.length === 0 ? (
+                  <p className="text-sm text-[#141414]/50">No appointments booked yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {appointments.map((a) => (
+                      <article
+                        key={a._id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#141414]/10 bg-white p-4"
+                      >
+                        <div>
+                          <p className="text-sm font-semibold capitalize text-[#141414]">
+                            {a.type.replace("_", " ")} · {a.preferredDate}
+                          </p>
+                          <p className="text-xs text-[#141414]/55">
+                            {a.timeSlot} {a.storeLocation ? `· ${a.storeLocation}` : ""}
+                          </p>
+                          {a.notes && <p className="mt-1 text-xs text-[#141414]/70">{a.notes}</p>}
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <Badge tone="gold">{a.status || "requested"}</Badge>
+                          {a.status !== "cancelled" && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelAppointment(a._id)}
+                              className="text-xs text-red-600 underline"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        )}
+
+        {/* Support Tickets */}
+        {tab === "support" && (
+          <section className="max-w-3xl space-y-6">
+            <h2 className="heading-serif text-2xl font-medium">Support Tickets</h2>
+            {!isAuthenticated ? (
+              <div className="rounded-3xl border border-dashed border-[#141414]/20 py-14 text-center">
+                <p className="text-sm text-[#141414]/60">
+                  Sign in to raise a support ticket or track existing requests.
+                </p>
+                <Link href="/auth?next=/profile?tab=support" className="mt-4 inline-block">
+                  <Button variant="gold" size="sm">Sign In</Button>
+                </Link>
+              </div>
+            ) : (
+              <>
+                <form
+                  onSubmit={handleCreateTicket}
+                  className="grid gap-4 rounded-3xl border border-[#141414]/10 bg-white p-6 sm:grid-cols-2"
+                >
+                  <select
+                    value={ticketCategory}
+                    onChange={(e) =>
+                      setTicketCategory(
+                        e.target.value as NonNullable<ApiSupportTicket["category"]>
+                      )
+                    }
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+                  >
+                    <option value="order">Order</option>
+                    <option value="payment">Payment</option>
+                    <option value="product">Product</option>
+                    <option value="return_exchange">Return / Exchange</option>
+                    <option value="general">General</option>
+                  </select>
+                  <select
+                    value={ticketPriority}
+                    onChange={(e) =>
+                      setTicketPriority(
+                        e.target.value as NonNullable<ApiSupportTicket["priority"]>
+                      )
+                    }
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+                  >
+                    <option value="low">Low Priority</option>
+                    <option value="medium">Medium Priority</option>
+                    <option value="high">High Priority</option>
+                  </select>
+                  <input
+                    required
+                    value={ticketSubject}
+                    onChange={(e) => setTicketSubject(e.target.value)}
+                    placeholder="Subject"
+                    className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758] sm:col-span-2"
+                  />
+                  <textarea
+                    required
+                    rows={3}
+                    value={ticketDesc}
+                    onChange={(e) => setTicketDesc(e.target.value)}
+                    placeholder="Describe how we can help…"
+                    className="rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 py-2.5 text-sm outline-none focus:border-[#B89758] sm:col-span-2"
+                  />
+                  <div className="sm:col-span-2">
+                    <Button type="submit" variant="primary" size="sm">
+                      Submit Ticket
+                    </Button>
+                  </div>
+                </form>
+
+                {tickets.length === 0 ? (
+                  <p className="text-sm text-[#141414]/50">No support tickets yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {tickets.map((t) => (
+                      <article
+                        key={t._id}
+                        className="rounded-2xl border border-[#141414]/10 bg-white p-5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-semibold text-[#141414]">{t.subject}</h3>
+                          <Badge tone="gold">{t.status || "open"}</Badge>
+                        </div>
+                        <p className="mt-1.5 text-xs text-[#141414]/65">{t.description}</p>
+                        {t.adminNote && (
+                          <p className="mt-2 border-t border-[#141414]/8 pt-2 text-xs text-[#B89758]">
+                            Concierge Note: {t.adminNote}
+                          </p>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </section>
         )}
@@ -625,6 +1061,13 @@ function ProfileContent() {
                 </p>
               </article>
             ))}
+            <div className="sm:col-span-2">
+              <Link href="/contact">
+                <Button variant="gold" size="md">
+                  Open Enquiries & Appointments →
+                </Button>
+              </Link>
+            </div>
           </section>
         )}
       </div>

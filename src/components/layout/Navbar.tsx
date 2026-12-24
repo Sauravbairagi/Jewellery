@@ -29,7 +29,15 @@ const NAV_ITEMS = [
 
 export default function Navbar() {
   const pathname = usePathname();
-  const { cartCount, wishlist, orders, profile, clearProfile } = useStore();
+  const {
+    cartCount,
+    wishlist,
+    orders,
+    profile,
+    isAuthenticated,
+    authUser,
+    clearProfile,
+  } = useStore();
   const [profileOpen, setProfileOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -46,9 +54,10 @@ export default function Navbar() {
     closeTimer.current = setTimeout(() => setProfileOpen(false), 120);
   };
 
-  const firstName = profile.fullName.trim().split(" ")[0];
+  const displayName = authUser?.name || profile.fullName.trim();
+  const firstName = displayName.split(" ")[0];
   const greeting = firstName ? `Hi, ${firstName}` : "Aurelia Guest";
-  const subtitle = profile.email.trim() || "Manage your account";
+  const subtitle = authUser?.email || profile.email.trim() || "Sign in for full access";
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#141414]/8 bg-[#FAF8F5]/95 backdrop-blur-md">
@@ -238,21 +247,36 @@ export default function Navbar() {
                   </nav>
 
                   <div className="border-t border-[#141414]/8 py-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearProfile();
-                        setProfileOpen(false);
-                      }}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50/70"
-                    >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                        <path d="m16 17 5-5-5-5" />
-                        <path d="M21 12H9" />
-                      </svg>
-                      <span>Logout</span>
-                    </button>
+                    {isAuthenticated ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearProfile();
+                          setProfileOpen(false);
+                        }}
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-[13px] font-medium text-red-600 transition-colors hover:bg-red-50/70"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                          <path d="m16 17 5-5-5-5" />
+                          <path d="M21 12H9" />
+                        </svg>
+                        <span>Logout</span>
+                      </button>
+                    ) : (
+                      <Link
+                        href="/auth"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-[13px] font-semibold text-[#B89758] transition-colors hover:bg-[#FAF8F5]"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                          <path d="m10 17 5-5-5-5" />
+                          <path d="M15 12H3" />
+                        </svg>
+                        <span>Sign In / Register</span>
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>

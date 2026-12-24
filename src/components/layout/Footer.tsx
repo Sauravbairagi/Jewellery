@@ -37,8 +37,16 @@ export default function Footer() {
             <li>Lifetime Exchange</li>
             <li>Insured Free Shipping</li>
             <li>Hallmark & Certification</li>
-            <li>Book a Virtual Appointment</li>
-            <li>Contact: care@aurelia.in</li>
+            <li>
+              <Link href="/contact" className="hover:text-[#B89758]">
+                Book a Virtual Appointment
+              </Link>
+            </li>
+            <li>
+              <Link href="/contact" className="hover:text-[#B89758]">
+                Contact: care@aurelia.in
+              </Link>
+            </li>
           </ul>
         </div>
 

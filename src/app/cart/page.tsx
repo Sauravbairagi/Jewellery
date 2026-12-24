@@ -31,9 +31,9 @@ export default function CartPage() {
 
   const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
 
-  const onApply = () => {
+  const onApply = async () => {
     if (!code.trim()) return;
-    const ok = applyPromo(code);
+    const ok = await applyPromo(code);
     if (!ok) {
       setError("Invalid code. Try FESTIVE10 or WEDDING15.");
     } else {

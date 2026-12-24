@@ -1,7 +1,7 @@
 // src/app/product/[slug]/ProductDetailClient.tsx
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
@@ -9,10 +9,12 @@ import AddToBagButton from "@/components/product/AddToBagButton";
 import ProductGallery from "@/components/product/ProductGallery";
 import PuritySelector from "@/components/product/PuritySelector";
 import PriceBreakupAccordion from "@/components/product/PriceBreakup";
+import ProductReviews from "@/components/product/ProductReviews";
 import { computePriceBreakup } from "@/data/products";
+import { pricingApi } from "@/lib/api/services";
 import { formatINR, variantLabel } from "@/lib/formatters";
-import { useStore } from "@/lib/store";
-import type { Product } from "@/types/jewellery";
+import { isMongoId, useStore } from "@/lib/store";
+import type { PriceBreakup, Product } from "@/types/jewellery";
 
 export default function ProductDetailClient({ product }: { product: Product }) {
   const [variantId, setVariantId] = useState(product.variants[0].id);
@@ -20,8 +22,45 @@ export default function ProductDetailClient({ product }: { product: Product }) {
   const liked = wishlist.includes(product.id);
 
   const variant = product.variants.find((v) => v.id === variantId)!;
-  const breakup = useMemo(() => computePriceBreakup(variant), [variant]);
+  const localBreakup = useMemo(() => computePriceBreakup(variant), [variant]);
+  const [serverBreakup, setServerBreakup] = useState<PriceBreakup | null>(null);
   const label = variantLabel(variant.metal, variant.purity, variant.netWeightGrams);
+
+  useEffect(() => {
+    if (!isMongoId(product.id)) return;
+    let active = true;
+    pricingApi
+      .getBreakup({
+        productId: product.id,
+        variantId: isMongoId(variant.id) ? variant.id : undefined,
+        quantity: 1,
+        gstType: "cgst_sgst",
+      })
+      .then(({ pricing }) => {
+        if (!active || !pricing) return;
+        setServerBreakup({
+          metalValue: Math.round(pricing.metalValue ?? localBreakup.metalValue),
+          makingCharges: Math.round(pricing.makingCharges ?? localBreakup.makingCharges),
+          gst: Math.round(
+            pricing.gst ??
+              ((pricing.cgst ?? 0) + (pricing.sgst ?? 0) + (pricing.igst ?? 0) ||
+                localBreakup.gst)
+          ),
+          finalPrice: Math.round(
+            pricing.finalPrice ?? pricing.total ?? localBreakup.finalPrice
+          ),
+          netWeightGrams: pricing.netWeightGrams ?? localBreakup.netWeightGrams,
+        });
+      })
+      .catch(() => {
+        if (active) setServerBreakup(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [product.id, variant.id, localBreakup]);
+
+  const breakup = serverBreakup ?? localBreakup;
 
   return (
     <div className="container-luxury py-8">
@@ -157,6 +196,12 @@ export default function ProductDetailClient({ product }: { product: Product }) {
           )}
         </div>
       </div>
+
+      <ProductReviews
+        productId={product.id}
+        initialRating={product.rating}
+        initialCount={product.reviewCount}
+      />
     </div>
   );
 }

@@ -6,9 +6,39 @@ import Link from "next/link";
 import { useState } from "react";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import { useStore } from "@/lib/store";
+import { checkoutApi, paymentsApi } from "@/lib/api/services";
+import { ApiError } from "@/lib/api/client";
+import { isMongoId, useStore } from "@/lib/store";
 import { formatINR } from "@/lib/formatters";
 import type { Order } from "@/types/jewellery";
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+      on: (event: string, cb: (res: { error?: { description?: string } }) => void) => void;
+    };
+  }
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const existing = document.getElementById("razorpay-checkout-js");
+    if (existing) {
+      existing.addEventListener("load", () => resolve(true));
+      existing.addEventListener("error", () => resolve(false));
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = "razorpay-checkout-js";
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 type PaymentMethod = "upi" | "card" | "netbanking" | "cod";
 
@@ -27,6 +57,8 @@ export default function CheckoutPage() {
     addresses,
     addAddress,
     placeOrder,
+    isAuthenticated,
+    refreshAccountData,
   } = useStore();
 
   // Contact fields (prefilled from profile when available)
@@ -58,15 +90,16 @@ export default function CheckoutPage() {
 
   // Validation & Confirmation
   const [formError, setFormError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [confirmedPaymentLabel, setConfirmedPaymentLabel] = useState("");
 
   const shippingFee = deliverySpeed === "express" && total < 50000 ? 499 : 0;
   const grandTotal = total + shippingFee;
 
-  const onApplyPromo = () => {
+  const onApplyPromo = async () => {
     if (!promoCode.trim()) return;
-    if (!applyPromo(promoCode)) {
+    if (!(await applyPromo(promoCode))) {
       setPromoError("Invalid code. Try FESTIVE10 or WEDDING15.");
     } else {
       setPromoError("");
@@ -74,7 +107,7 @@ export default function CheckoutPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
 
@@ -103,25 +136,6 @@ export default function CheckoutPage() {
       return;
     }
 
-    let formattedAddress = "";
-    if (chosenSaved) {
-      formattedAddress = `${chosenSaved.recipient}, ${chosenSaved.line1}, ${chosenSaved.city}, ${chosenSaved.state} – ${chosenSaved.pincode} (${chosenSaved.phone})`;
-    } else {
-      if (saveToProfile) {
-        addAddress({
-          label: addrLabel,
-          recipient: fullName.trim(),
-          phone: phone.trim(),
-          line1: line1.trim(),
-          city: city.trim(),
-          state: stateName.trim(),
-          pincode: pincode.trim(),
-          isDefault: addresses.length === 0,
-        });
-      }
-      formattedAddress = `${fullName.trim()}, ${line1.trim()}, ${city.trim()}, ${stateName.trim()} – ${pincode.trim()} (${phone.trim()})`;
-    }
-
     const paymentLabels: Record<PaymentMethod, string> = {
       upi: "UPI",
       card: "Credit / Debit Card",
@@ -129,11 +143,167 @@ export default function CheckoutPage() {
       cod: "Pay on Delivery",
     };
 
-    const order = placeOrder(formattedAddress);
-    if (order) {
-      setConfirmedPaymentLabel(paymentLabels[paymentMethod]);
-      setConfirmedOrder(order);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    const hasBackendCart =
+      isAuthenticated && cart.every((c) => isMongoId(c.productId));
+
+    setSubmitting(true);
+    try {
+      // Live backend Razorpay Checkout flow when signed in with synced MongoDB products
+      if (hasBackendCart && paymentMethod !== "cod") {
+        const checkoutPayload =
+          chosenSaved && isMongoId(chosenSaved.id)
+            ? { addressId: chosenSaved.id, gstType: "cgst_sgst" as const, shippingFee }
+            : {
+                shippingAddress: {
+                  label: addrLabel,
+                  fullName: fullName.trim(),
+                  phone: phone.trim(),
+                  line1: line1.trim(),
+                  city: city.trim(),
+                  state: stateName.trim(),
+                  postalCode: pincode.trim(),
+                  country: "India",
+                },
+                gstType: "cgst_sgst" as const,
+                shippingFee,
+              };
+
+        await checkoutApi.getSummary(checkoutPayload).catch(() => null);
+        const created = await checkoutApi.createOrder(
+          checkoutPayload,
+          `idem-${Date.now()}`
+        );
+
+        const rzpOrderId =
+          created.razorpay?.orderId ||
+          created.razorpayOrderId ||
+          created.payment?.razorpayOrderId;
+        const rzpKey =
+          created.razorpay?.keyId ||
+          created.keyId ||
+          process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+        const rzpAmount = created.razorpay?.amount || created.amount || grandTotal * 100;
+
+        if (rzpOrderId && rzpKey) {
+          const loaded = await loadRazorpayScript();
+          if (!loaded || !window.Razorpay) {
+            throw new Error("Razorpay checkout could not load. Please retry.");
+          }
+
+          await new Promise<void>((resolve, reject) => {
+            const rzp = new window.Razorpay!({
+              key: rzpKey,
+              amount: rzpAmount,
+              currency: created.razorpay?.currency || created.currency || "INR",
+              name: "Aurelia Jewellery",
+              description: "BIS 916 Hallmarked Fine Jewellery",
+              order_id: rzpOrderId,
+              prefill: {
+                name: chosenSaved?.recipient || fullName.trim(),
+                email: email.trim(),
+                contact: chosenSaved?.phone || phone.trim(),
+              },
+              theme: { color: "#B89758" },
+              handler: async (resp: {
+                razorpay_order_id: string;
+                razorpay_payment_id: string;
+                razorpay_signature: string;
+              }) => {
+                try {
+                  await paymentsApi.verify({
+                    razorpayOrderId: resp.razorpay_order_id,
+                    razorpayPaymentId: resp.razorpay_payment_id,
+                    razorpaySignature: resp.razorpay_signature,
+                  });
+                  await refreshAccountData();
+                  resolve();
+                } catch (verifyErr) {
+                  reject(verifyErr);
+                }
+              },
+              modal: {
+                ondismiss: async () => {
+                  await paymentsApi
+                    .failure({
+                      razorpayOrderId: rzpOrderId,
+                      status: "cancelled",
+                      reason: "Payment cancelled by customer",
+                    })
+                    .catch(() => {});
+                  reject(new Error("Payment cancelled."));
+                },
+              },
+            });
+
+            rzp.on("payment.failed", (failRes) => {
+              void paymentsApi
+                .failure({
+                  razorpayOrderId: rzpOrderId,
+                  status: "failed",
+                  reason: failRes.error?.description || "Payment failed during checkout",
+                })
+                .catch(() => {});
+              reject(new Error(failRes.error?.description || "Payment failed."));
+            });
+            rzp.open();
+          });
+
+          setConfirmedPaymentLabel(paymentLabels[paymentMethod]);
+          setConfirmedOrder({
+            id: created.order.orderNumber || created.order._id,
+            apiId: created.order._id,
+            placedAt: created.order.createdAt || new Date().toISOString(),
+            status: "Confirmed",
+            items: cart,
+            subtotal,
+            discount,
+            total: grandTotal,
+            promoCode: promo,
+            shippingAddress: chosenSaved
+              ? `${chosenSaved.recipient}, ${chosenSaved.line1}, ${chosenSaved.city}, ${chosenSaved.state} – ${chosenSaved.pincode}`
+              : `${fullName.trim()}, ${line1.trim()}, ${city.trim()}, ${stateName.trim()} – ${pincode.trim()}`,
+          });
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
+      }
+
+      // Guest / local fallback order flow
+      let formattedAddress = "";
+      if (chosenSaved) {
+        formattedAddress = `${chosenSaved.recipient}, ${chosenSaved.line1}, ${chosenSaved.city}, ${chosenSaved.state} – ${chosenSaved.pincode} (${chosenSaved.phone})`;
+      } else {
+        if (saveToProfile) {
+          await addAddress({
+            label: addrLabel,
+            recipient: fullName.trim(),
+            phone: phone.trim(),
+            line1: line1.trim(),
+            city: city.trim(),
+            state: stateName.trim(),
+            pincode: pincode.trim(),
+            isDefault: addresses.length === 0,
+          });
+        }
+        formattedAddress = `${fullName.trim()}, ${line1.trim()}, ${city.trim()}, ${stateName.trim()} – ${pincode.trim()} (${phone.trim()})`;
+      }
+
+      const order = placeOrder(formattedAddress);
+      if (order) {
+        setConfirmedPaymentLabel(paymentLabels[paymentMethod]);
+        setConfirmedOrder(order);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err) {
+      setFormError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+          ? err.message
+          : "Checkout failed. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -675,8 +845,8 @@ export default function CheckoutPage() {
               </p>
             </dl>
 
-            <Button type="submit" fullWidth variant="primary" size="lg">
-              Place Order · {formatINR(grandTotal)}
+            <Button type="submit" fullWidth variant="primary" size="lg" disabled={submitting}>
+              {submitting ? "Processing…" : `Place Order · ${formatINR(grandTotal)}`}
             </Button>
 
             <ul className="space-y-1.5 border-t border-[#141414]/8 pt-3.5 text-[11px] text-[#141414]/60">

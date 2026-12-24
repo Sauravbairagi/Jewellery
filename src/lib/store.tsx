@@ -5,33 +5,72 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import type { CartItem, Order, SavedAddress, UserProfile } from "@/types/jewellery";
 import { PROMO_CODES } from "@/data/products";
+import { getAccessToken, setAccessToken } from "@/lib/api/client";
+import {
+  authApi,
+  cartApi,
+  ordersApi,
+  usersApi,
+  wishlistApi,
+} from "@/lib/api/services";
+import {
+  mapApiAddress,
+  mapApiCartItems,
+  mapApiOrder,
+  mapApiWishlistIds,
+} from "@/lib/api/adapters";
+import type { ApiUser } from "@/lib/api/types";
+
+export const isMongoId = (id?: string | null): boolean =>
+  Boolean(id && /^[0-9a-fA-F]{24}$/.test(id));
 
 interface StoreState {
+  // Auth
+  authUser: ApiUser | null;
+  isAuthenticated: boolean;
+  authChecked: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (body: {
+    name: string;
+    email: string;
+    phone?: string;
+    password: string;
+  }) => Promise<void>;
+  logout: (allSessions?: boolean) => Promise<void>;
+  refreshAccountData: () => Promise<void>;
+
+  // Store state
   cart: CartItem[];
   wishlist: string[];
   profile: UserProfile;
   addresses: SavedAddress[];
   orders: Order[];
   promo: string | null;
+
+  // Actions
   addToCart: (item: CartItem) => void;
   removeFromCart: (variantId: string) => void;
   updateQty: (variantId: string, qty: number) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
-  updateProfile: (profile: UserProfile) => void;
+  updateProfile: (profile: UserProfile) => Promise<void>;
   clearProfile: () => void;
-  addAddress: (address: Omit<SavedAddress, "id">) => void;
-  removeAddress: (id: string) => void;
-  setDefaultAddress: (id: string) => void;
+  addAddress: (address: Omit<SavedAddress, "id">) => Promise<void>;
+  removeAddress: (id: string) => Promise<void>;
+  setDefaultAddress: (id: string) => Promise<void>;
   placeOrder: (shippingAddress: string) => Order | null;
-  applyPromo: (code: string) => boolean;
+  applyPromo: (code: string) => Promise<boolean>;
   removePromo: () => void;
+
+  // Computed
   subtotal: number;
   discount: number;
   total: number;
@@ -143,99 +182,383 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => EMPTY_ORDERS
   );
 
-  const addToCart = useCallback((item: CartItem) => {
-    const prev = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
-    const existing = prev.find((c) => c.variantId === item.variantId);
-    const next = existing
-      ? prev.map((c) =>
-          c.variantId === item.variantId
-            ? { ...c, quantity: c.quantity + item.quantity }
-            : c
-        )
-      : [...prev, item];
-    writeStorage(CART_KEY, next);
+  const [authUser, setAuthUser] = useState<ApiUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  const syncAccountData = useCallback(async () => {
+    const [meRes, addrRes, cartRes, wishRes, ordRes] = await Promise.allSettled([
+      usersApi.getMe(),
+      usersApi.getAddresses(),
+      cartApi.get(),
+      wishlistApi.get(),
+      ordersApi.list({ page: 1, limit: 25 }),
+    ]);
+
+    if (meRes.status === "fulfilled" && meRes.value.user) {
+      const u = meRes.value.user;
+      setAuthUser(u);
+      const current = readSnapshot<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
+      writeStorage<UserProfile>(PROFILE_KEY, {
+        ...current,
+        fullName: u.name || current.fullName,
+        email: u.email || current.email,
+        phone: u.phone || current.phone,
+      });
+    }
+
+    if (addrRes.status === "fulfilled" && Array.isArray(addrRes.value.addresses)) {
+      writeStorage<SavedAddress[]>(
+        ADDRESSES_KEY,
+        addrRes.value.addresses.map(mapApiAddress)
+      );
+    }
+
+    if (cartRes.status === "fulfilled" && cartRes.value.cart) {
+      const mapped = mapApiCartItems(cartRes.value.cart);
+      if (mapped.length > 0) writeStorage<CartItem[]>(CART_KEY, mapped);
+      if (cartRes.value.cart.coupon?.code) {
+        writeStorage<string | null>(PROMO_KEY, cartRes.value.cart.coupon.code);
+      }
+    }
+
+    if (wishRes.status === "fulfilled" && wishRes.value.wishlist) {
+      const ids = mapApiWishlistIds(wishRes.value.wishlist);
+      if (ids.length > 0) writeStorage<string[]>(WISHLIST_KEY, ids);
+    }
+
+    if (ordRes.status === "fulfilled" && Array.isArray(ordRes.value.orders)) {
+      writeStorage<Order[]>(ORDERS_KEY, ordRes.value.orders.map(mapApiOrder));
+    }
   }, []);
 
-  const removeFromCart = useCallback((variantId: string) => {
-    const prev = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
-    writeStorage(
-      CART_KEY,
-      prev.filter((c) => c.variantId !== variantId)
-    );
+  // Hydrate authenticated session asynchronously if an access token exists
+  useEffect(() => {
+    let active = true;
+    const token = getAccessToken();
+    if (!token) {
+      Promise.resolve().then(() => {
+        if (active) setAuthChecked(true);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    usersApi
+      .getMe()
+      .then(async ({ user }) => {
+        if (!active) return;
+        setAuthUser(user);
+        await syncAccountData();
+      })
+      .catch(() => {
+        setAccessToken(null);
+        if (active) setAuthUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [syncAccountData]);
+
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const res = await authApi.login({ email, password });
+      setAccessToken(res.accessToken);
+      setAuthUser(res.user);
+      const current = readSnapshot<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
+      writeStorage<UserProfile>(PROFILE_KEY, {
+        ...current,
+        fullName: res.user.name || current.fullName,
+        email: res.user.email || current.email,
+        phone: res.user.phone || current.phone,
+      });
+      await syncAccountData();
+    },
+    [syncAccountData]
+  );
+
+  const register = useCallback(
+    async (body: { name: string; email: string; phone?: string; password: string }) => {
+      const res = await authApi.register(body);
+      setAccessToken(res.accessToken);
+      setAuthUser(res.user);
+      writeStorage<UserProfile>(PROFILE_KEY, {
+        ...DEFAULT_PROFILE,
+        fullName: res.user.name,
+        email: res.user.email,
+        phone: res.user.phone || body.phone || "",
+      });
+      await syncAccountData();
+    },
+    [syncAccountData]
+  );
+
+  const logout = useCallback(async (allSessions = false) => {
+    try {
+      await authApi.logout(allSessions);
+    } catch {
+      // Clear local session even if backend is offline
+    }
+    setAccessToken(null);
+    setAuthUser(null);
+    writeStorage<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
   }, []);
 
-  const updateQty = useCallback((variantId: string, qty: number) => {
-    const prev = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
-    if (qty <= 0) {
+  const addToCart = useCallback(
+    (item: CartItem) => {
+      const prev = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+      const existing = prev.find((c) => c.variantId === item.variantId);
+      const next = existing
+        ? prev.map((c) =>
+            c.variantId === item.variantId
+              ? { ...c, quantity: c.quantity + item.quantity }
+              : c
+          )
+        : [...prev, item];
+      writeStorage(CART_KEY, next);
+
+      if (authUser && isMongoId(item.productId)) {
+        cartApi
+          .addItem({
+            productId: item.productId,
+            variantId: isMongoId(item.variantId) ? item.variantId : null,
+            quantity: item.quantity,
+          })
+          .then(({ cart: apiCart }) => {
+            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+          })
+          .catch(() => {
+            // Keep optimistic local update if server rejects/offline
+          });
+      }
+    },
+    [authUser]
+  );
+
+  const removeFromCart = useCallback(
+    (variantId: string) => {
+      const prev = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+      const target = prev.find((c) => c.variantId === variantId);
       writeStorage(
         CART_KEY,
         prev.filter((c) => c.variantId !== variantId)
       );
-      return;
+
+      if (authUser && target?.apiItemId && isMongoId(target.apiItemId)) {
+        cartApi
+          .removeItem(target.apiItemId)
+          .then(({ cart: apiCart }) => {
+            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+          })
+          .catch(() => {});
+      }
+    },
+    [authUser]
+  );
+
+  const updateQty = useCallback(
+    (variantId: string, qty: number) => {
+      const prev = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+      const target = prev.find((c) => c.variantId === variantId);
+      if (qty <= 0) {
+        writeStorage(
+          CART_KEY,
+          prev.filter((c) => c.variantId !== variantId)
+        );
+        if (authUser && target?.apiItemId && isMongoId(target.apiItemId)) {
+          cartApi.removeItem(target.apiItemId).catch(() => {});
+        }
+        return;
+      }
+      writeStorage(
+        CART_KEY,
+        prev.map((c) => (c.variantId === variantId ? { ...c, quantity: qty } : c))
+      );
+      if (authUser && target?.apiItemId && isMongoId(target.apiItemId)) {
+        cartApi
+          .updateItem(target.apiItemId, qty)
+          .then(({ cart: apiCart }) => {
+            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+          })
+          .catch(() => {});
+      }
+    },
+    [authUser]
+  );
+
+  const clearCart = useCallback(() => {
+    writeStorage<CartItem[]>(CART_KEY, []);
+    if (authUser) {
+      cartApi.clear().catch(() => {});
     }
-    writeStorage(
-      CART_KEY,
-      prev.map((c) => (c.variantId === variantId ? { ...c, quantity: qty } : c))
-    );
-  }, []);
+  }, [authUser]);
 
-  const clearCart = useCallback(() => writeStorage<CartItem[]>(CART_KEY, []), []);
+  const toggleWishlist = useCallback(
+    (productId: string) => {
+      const prev = readSnapshot<string[]>(WISHLIST_KEY, EMPTY_WISHLIST);
+      const exists = prev.includes(productId);
+      const next = exists
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId];
+      writeStorage(WISHLIST_KEY, next);
 
-  const toggleWishlist = useCallback((productId: string) => {
-    const prev = readSnapshot<string[]>(WISHLIST_KEY, EMPTY_WISHLIST);
-    const next = prev.includes(productId)
-      ? prev.filter((id) => id !== productId)
-      : [...prev, productId];
-    writeStorage(WISHLIST_KEY, next);
-  }, []);
+      if (authUser && isMongoId(productId)) {
+        (exists ? wishlistApi.removeItem(productId) : wishlistApi.addItem(productId))
+          .then(({ wishlist: wl }) => {
+            writeStorage<string[]>(WISHLIST_KEY, mapApiWishlistIds(wl));
+          })
+          .catch(() => {});
+      }
+    },
+    [authUser]
+  );
 
-  const updateProfile = useCallback((next: UserProfile) => {
-    writeStorage<UserProfile>(PROFILE_KEY, next);
-  }, []);
+  const updateProfile = useCallback(
+    async (next: UserProfile) => {
+      writeStorage<UserProfile>(PROFILE_KEY, next);
+      if (authUser) {
+        const { user } = await usersApi.updateMe({
+          name: next.fullName || undefined,
+          email: next.email || undefined,
+          phone: next.phone || undefined,
+        });
+        setAuthUser(user);
+      }
+    },
+    [authUser]
+  );
 
   const clearProfile = useCallback(() => {
-    writeStorage<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
-  }, []);
-
-  const addAddress = useCallback((address: Omit<SavedAddress, "id">) => {
-    const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
-    const makeDefault = address.isDefault || prev.length === 0;
-    const cleaned = makeDefault ? prev.map((a) => ({ ...a, isDefault: false })) : prev;
-    const created: SavedAddress = {
-      ...address,
-      id: `addr-${Date.now()}`,
-      isDefault: makeDefault,
-    };
-    writeStorage<SavedAddress[]>(ADDRESSES_KEY, [created, ...cleaned]);
-  }, []);
-
-  const removeAddress = useCallback((id: string) => {
-    const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
-    const filtered = prev.filter((a) => a.id !== id);
-    if (filtered.length > 0 && !filtered.some((a) => a.isDefault)) {
-      filtered[0] = { ...filtered[0], isDefault: true };
+    if (authUser) {
+      void logout(false);
+    } else {
+      writeStorage<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
     }
-    writeStorage<SavedAddress[]>(ADDRESSES_KEY, filtered);
-  }, []);
+  }, [authUser, logout]);
 
-  const setDefaultAddress = useCallback((id: string) => {
-    const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
-    writeStorage<SavedAddress[]>(
-      ADDRESSES_KEY,
-      prev.map((a) => ({ ...a, isDefault: a.id === id }))
-    );
-  }, []);
+  const addAddress = useCallback(
+    async (address: Omit<SavedAddress, "id">) => {
+      if (authUser) {
+        try {
+          const res = await usersApi.addAddress({
+            label: address.label,
+            fullName: address.recipient,
+            phone: address.phone,
+            line1: address.line1,
+            city: address.city,
+            state: address.state,
+            postalCode: address.pincode,
+            country: "India",
+            isDefault: address.isDefault,
+          });
+          if (Array.isArray(res.addresses)) {
+            writeStorage<SavedAddress[]>(
+              ADDRESSES_KEY,
+              res.addresses.map(mapApiAddress)
+            );
+            return;
+          }
+        } catch {
+          // Fall back to local storage if offline
+        }
+      }
+      const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
+      const makeDefault = address.isDefault || prev.length === 0;
+      const cleaned = makeDefault ? prev.map((a) => ({ ...a, isDefault: false })) : prev;
+      const created: SavedAddress = {
+        ...address,
+        id: `addr-${Date.now()}`,
+        isDefault: makeDefault,
+      };
+      writeStorage<SavedAddress[]>(ADDRESSES_KEY, [created, ...cleaned]);
+    },
+    [authUser]
+  );
 
-  const applyPromo = useCallback((code: string) => {
-    const key = code.trim().toUpperCase();
-    if (PROMO_CODES[key]) {
-      writeStorage<string | null>(PROMO_KEY, key);
-      return true;
+  const removeAddress = useCallback(
+    async (id: string) => {
+      if (authUser && isMongoId(id)) {
+        try {
+          const res = await usersApi.deleteAddress(id);
+          if (Array.isArray(res.addresses)) {
+            writeStorage<SavedAddress[]>(
+              ADDRESSES_KEY,
+              res.addresses.map(mapApiAddress)
+            );
+            return;
+          }
+        } catch {
+          // Fallback below
+        }
+      }
+      const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
+      const filtered = prev.filter((a) => a.id !== id);
+      if (filtered.length > 0 && !filtered.some((a) => a.isDefault)) {
+        filtered[0] = { ...filtered[0], isDefault: true };
+      }
+      writeStorage<SavedAddress[]>(ADDRESSES_KEY, filtered);
+    },
+    [authUser]
+  );
+
+  const setDefaultAddress = useCallback(
+    async (id: string) => {
+      if (authUser && isMongoId(id)) {
+        try {
+          const res = await usersApi.updateAddress(id, { isDefault: true });
+          if (Array.isArray(res.addresses)) {
+            writeStorage<SavedAddress[]>(
+              ADDRESSES_KEY,
+              res.addresses.map(mapApiAddress)
+            );
+            return;
+          }
+        } catch {
+          // Fallback below
+        }
+      }
+      const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
+      writeStorage<SavedAddress[]>(
+        ADDRESSES_KEY,
+        prev.map((a) => ({ ...a, isDefault: a.id === id }))
+      );
+    },
+    [authUser]
+  );
+
+  const applyPromo = useCallback(
+    async (code: string): Promise<boolean> => {
+      const key = code.trim().toUpperCase();
+      if (!key) return false;
+      if (authUser) {
+        try {
+          const { cart: apiCart } = await cartApi.applyCoupon(key);
+          writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+          writeStorage<string | null>(PROMO_KEY, apiCart.coupon?.code || key);
+          return true;
+        } catch {
+          // Fall back to local promo check if offline or mock cart
+        }
+      }
+      if (PROMO_CODES[key]) {
+        writeStorage<string | null>(PROMO_KEY, key);
+        return true;
+      }
+      return false;
+    },
+    [authUser]
+  );
+
+  const removePromo = useCallback(() => {
+    writeStorage<string | null>(PROMO_KEY, null);
+    if (authUser) {
+      cartApi.removeCoupon().catch(() => {});
     }
-    return false;
-  }, []);
-
-  const removePromo = useCallback(() => writeStorage<string | null>(PROMO_KEY, null), []);
+  }, [authUser]);
 
   const placeOrder = useCallback((shippingAddress: string): Order | null => {
     const currentCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
@@ -278,9 +601,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const total = Math.max(0, subtotal - discount);
   const cartCount = cart.reduce((sum, c) => sum + c.quantity, 0);
-  const promoLabel = promo ? PROMO_CODES[promo]?.label ?? null : null;
+  const promoLabel = promo ? PROMO_CODES[promo]?.label ?? "Applied coupon" : null;
 
   const value: StoreState = {
+    authUser,
+    isAuthenticated: Boolean(authUser),
+    authChecked,
+    login,
+    register,
+    logout,
+    refreshAccountData: syncAccountData,
     cart,
     wishlist,
     profile,

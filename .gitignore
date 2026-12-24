@@ -45,3 +45,4 @@ dist/
 .env.local
 .env.production
 next-env.d.ts
+.env.example
