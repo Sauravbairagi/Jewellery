@@ -9,11 +9,14 @@ import AddToBagButton from "@/components/product/AddToBagButton";
 import ProductGallery from "@/components/product/ProductGallery";
 import PuritySelector from "@/components/product/PuritySelector";
 import PriceBreakupAccordion from "@/components/product/PriceBreakup";
+import ProductCard from "@/components/product/ProductCard";
 import ProductReviews from "@/components/product/ProductReviews";
-import { computePriceBreakup } from "@/data/products";
-import { pricingApi } from "@/lib/api/services";
+import { computePriceBreakup, getProductsByCategory } from "@/data/products";
+import { pricingApi, productsApi, shippingApi } from "@/lib/api/services";
+import { mapApiProduct } from "@/lib/api/adapters";
 import { formatINR, variantLabel } from "@/lib/formatters";
 import { isMongoId, useStore } from "@/lib/store";
+import type { ApiShippingCheck } from "@/lib/api/types";
 import type { PriceBreakup, Product } from "@/types/jewellery";
 
 export default function ProductDetailClient({ product }: { product: Product }) {
@@ -25,6 +28,65 @@ export default function ProductDetailClient({ product }: { product: Product }) {
   const localBreakup = useMemo(() => computePriceBreakup(variant), [variant]);
   const [serverBreakup, setServerBreakup] = useState<PriceBreakup | null>(null);
   const label = variantLabel(variant.metal, variant.purity, variant.netWeightGrams);
+
+  // Pincode serviceability check (GET /shipping/check)
+  const [pincode, setPincode] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinResult, setPinResult] = useState<ApiShippingCheck | null>(null);
+  const [pinMsg, setPinMsg] = useState("");
+
+  // Related products (GET /products/:slug/related with local fallback)
+  const fallbackRelated = useMemo(
+    () =>
+      getProductsByCategory(product.category)
+        .filter((p) => p.id !== product.id)
+        .slice(0, 4),
+    [product.category, product.id]
+  );
+  const [related, setRelated] = useState<Product[]>(fallbackRelated);
+
+  useEffect(() => {
+    let active = true;
+    productsApi
+      .getRelated(product.slug)
+      .then((res) => {
+        if (!active) return;
+        const mapped = (res.products || []).map(mapApiProduct);
+        if (mapped.length > 0) setRelated(mapped.slice(0, 4));
+      })
+      .catch(() => {
+        // Keep local category-matched related products
+      });
+    return () => {
+      active = false;
+    };
+  }, [product.slug]);
+
+  const checkPincode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pincode.length !== 6) {
+      setPinMsg("Please enter a valid 6-digit Indian pincode.");
+      setPinResult(null);
+      return;
+    }
+    setPinBusy(true);
+    setPinMsg("");
+    try {
+      const res = await shippingApi.check(pincode);
+      setPinResult(res);
+      setPinMsg(
+        res.message ||
+          (res.serviceable === false || res.available === false
+            ? "Delivery not available at this pincode yet."
+            : `Insured delivery available in ${res.estimatedDays || res.edd || "3–5 business days"}.`)
+      );
+    } catch {
+      setPinResult(null);
+      setPinMsg("Could not verify right now. Free insured shipping applies across India.");
+    } finally {
+      setPinBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!isMongoId(product.id)) return;
@@ -155,6 +217,38 @@ export default function ProductDetailClient({ product }: { product: Product }) {
             </Button>
           </div>
 
+          {/* Pincode delivery check */}
+          <form
+            onSubmit={checkPincode}
+            className="mt-6 rounded-xl border border-[#141414]/10 bg-white/70 p-4"
+          >
+            <label className="text-[11px] font-semibold uppercase tracking-widest text-[#141414]/60">
+              Check Delivery Availability
+            </label>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={pincode}
+                onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="Enter 6-digit pincode"
+                className="h-9 flex-1 rounded-full border border-[#141414]/15 bg-white px-4 text-xs outline-none focus:border-[#B89758]"
+              />
+              <Button type="submit" size="sm" variant="outline" disabled={pinBusy}>
+                {pinBusy ? "…" : "Check"}
+              </Button>
+            </div>
+            {pinMsg && (
+              <p
+                className={`mt-2 text-xs font-medium ${
+                  pinResult?.serviceable === false || pinResult?.available === false
+                    ? "text-red-600"
+                    : "text-emerald-700"
+                }`}
+              >
+                {pinMsg}
+              </p>
+            )}
+          </form>
+
           {/* Price breakup accordion */}
           <div className="mt-8">
             <PriceBreakupAccordion breakup={breakup} variantLabel={label} />
@@ -202,6 +296,32 @@ export default function ProductDetailClient({ product }: { product: Product }) {
         initialRating={product.rating}
         initialCount={product.reviewCount}
       />
+
+      {related.length > 0 && (
+        <section className="mt-16 border-t border-[#141414]/10 pt-12" aria-label="Related jewellery">
+          <div className="mb-8 flex items-end justify-between">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#B89758]">
+                Pair It With
+              </p>
+              <h2 className="heading-serif mt-1.5 text-3xl font-medium">
+                You May Also Like
+              </h2>
+            </div>
+            <Link
+              href={`/collection/${product.category}`}
+              className="text-sm font-medium text-[#B89758] hover:underline"
+            >
+              View all →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-4 lg:gap-x-6">
+            {related.map((item) => (
+              <ProductCard key={item.id} product={item} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

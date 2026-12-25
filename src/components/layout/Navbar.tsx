@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { useStore } from "@/lib/store";
+import Drawer from "@/components/ui/Drawer";
 import NavbarSearch from "@/components/layout/NavbarSearch";
+import { categories } from "@/data/products";
 
 const NAV_ITEMS = [
   { href: "/", label: "Home", shortLabel: "Home", isBridal: false },
@@ -39,6 +41,7 @@ export default function Navbar() {
     clearProfile,
   } = useStore();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const openProfileMenu = () => {
@@ -98,7 +101,7 @@ export default function Navbar() {
           })}
         </nav>
 
-        {/* Right: Mobile shows ONLY Cart & Wishlist (Wishlist in profile slot).
+        {/* Right: Mobile shows Cart, Wishlist & Hamburger (top-right).
                    Desktop shows Inline Search + Wishlist + Cart + Profile hover dropdown. */}
         <div className="flex items-center gap-4">
           <NavbarSearch className="hidden lg:block lg:w-36 xl:w-52" />
@@ -136,7 +139,7 @@ export default function Navbar() {
             )}
           </Link>
 
-          {/* Mobile Wishlist (placed in the rightmost Profile slot) */}
+          {/* Mobile Wishlist */}
           <Link
             href="/wishlist"
             aria-label="Wishlist"
@@ -152,7 +155,20 @@ export default function Navbar() {
             )}
           </Link>
 
-          {/* Desktop Profile hover dropdown (moved to bottom floating bar on mobile) */}
+          {/* Mobile top-right Hamburger menu trigger */}
+          <button
+            type="button"
+            aria-label="Open menu"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex items-center text-[#141414] transition-opacity hover:opacity-60 lg:hidden"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+
+          {/* Desktop Profile hover dropdown */}
           <div
             className="relative hidden lg:block"
             onMouseEnter={openProfileMenu}
@@ -284,6 +300,163 @@ export default function Navbar() {
           </div>
         </div>
       </div>
+
+      {/* Mobile right-side navigation drawer (opened from top-right hamburger) */}
+      <Drawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        side="right"
+        title="Navigation Menu"
+        widthClassName="w-[60%] min-w-[220px] max-w-sm"
+      >
+        <div className="flex items-center justify-between border-b border-[#141414]/10 px-3.5 py-4">
+          <span className="heading-serif text-lg font-semibold tracking-[0.12em]">
+            AURELIA
+          </span>
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setMobileMenuOpen(false)}
+            className="p-1 text-[#141414]/70 hover:text-[#141414]"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-3 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* Search inside mobile menu */}
+          <NavbarSearch onNavigate={() => setMobileMenuOpen(false)} className="mb-4" />
+
+          {/* User card */}
+          <div className="mb-4 rounded-2xl border border-[#141414]/8 bg-white px-3 py-3">
+            <p className="truncate text-sm font-semibold text-[#141414]">{greeting}</p>
+            <p className="mt-0.5 truncate text-xs text-[#141414]/50">{subtitle}</p>
+            <div className="mt-3 flex gap-2">
+              {isAuthenticated ? (
+                <>
+                  <Link
+                    href="/profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex-1 rounded-full bg-[#141414] py-2 text-center text-xs font-medium text-[#FAF8F5]"
+                  >
+                    My Profile
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearProfile();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="rounded-full border border-red-200 px-4 py-2 text-xs font-medium text-red-600"
+                  >
+                    Logout
+                  </button>
+                </>
+              ) : (
+                <Link
+                  href="/auth"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full rounded-full bg-[#B89758] py-2 text-center text-xs font-semibold text-white"
+                >
+                  Sign In / Register
+                </Link>
+              )}
+            </div>
+          </div>
+
+          {/* Primary links */}
+          <nav aria-label="Mobile menu" className="space-y-1">
+            <Link
+              href="/"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`block rounded-xl px-3.5 py-2.5 text-sm font-medium ${
+                pathname === "/"
+                  ? "bg-white text-[#B89758]"
+                  : "text-[#141414] hover:bg-white/70"
+              }`}
+            >
+              Home
+            </Link>
+
+            <p className="px-3.5 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B89758]">
+              Collections
+            </p>
+            {categories.map((c) => {
+              const active = pathname === `/collection/${c.slug}`;
+              return (
+                <Link
+                  key={c.slug}
+                  href={`/collection/${c.slug}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                    active
+                      ? "bg-white font-semibold text-[#B89758]"
+                      : "text-[#141414]/85 hover:bg-white/70"
+                  }`}
+                >
+                  {c.label}
+                </Link>
+              );
+            })}
+
+            <p className="px-3.5 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B89758]">
+              Account & Care
+            </p>
+            <Link
+              href="/profile"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
+            >
+              My Profile
+            </Link>
+            <Link
+              href="/profile?tab=orders"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
+            >
+              <span>My Orders</span>
+              {orders.length > 0 && (
+                <span className="rounded-full bg-[#B89758]/15 px-2 py-0.5 text-[10px] font-semibold text-[#B89758]">
+                  {orders.length}
+                </span>
+              )}
+            </Link>
+            <Link
+              href="/wishlist"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
+            >
+              <span>My Wishlist</span>
+              {wishlist.length > 0 && (
+                <span className="rounded-full bg-[#B89758]/15 px-2 py-0.5 text-[10px] font-semibold text-[#B89758]">
+                  {wishlist.length}
+                </span>
+              )}
+            </Link>
+            <Link
+              href="/cart"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
+            >
+              <span>Shopping Bag</span>
+              {cartCount > 0 && (
+                <span className="rounded-full bg-[#141414] px-2 py-0.5 text-[10px] font-semibold text-white">
+                  {cartCount}
+                </span>
+              )}
+            </Link>
+            <Link
+              href="/contact"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
+            >
+              Enquiries & Appointments
+            </Link>
+          </nav>
+        </div>
+      </Drawer>
     </header>
   );
 }

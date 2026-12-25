@@ -3,10 +3,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import { useStore } from "@/lib/store";
+import { couponsApi } from "@/lib/api/services";
+import type { ApiCoupon } from "@/lib/api/types";
 import { formatINR } from "@/lib/formatters";
 
 export default function CartPage() {
@@ -28,6 +30,20 @@ export default function CartPage() {
 
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [activeCoupons, setActiveCoupons] = useState<ApiCoupon[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    couponsApi
+      .listActive()
+      .then((res) => {
+        if (active && Array.isArray(res.coupons)) setActiveCoupons(res.coupons);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const defaultAddress = addresses.find((a) => a.isDefault) ?? addresses[0];
 
@@ -265,10 +281,25 @@ export default function CartPage() {
                       </Button>
                     </div>
                     {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
-                    <p className="mt-2 text-[11px] text-[#141414]/45">
-                      Try <span className="font-medium">FESTIVE10</span> or{" "}
-                      <span className="font-medium">WEDDING15</span>
-                    </p>
+                    {activeCoupons.length > 0 ? (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {activeCoupons.slice(0, 4).map((c) => (
+                          <button
+                            key={c._id}
+                            type="button"
+                            onClick={() => void applyPromo(c.code)}
+                            className="rounded-full border border-[#B89758]/40 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#8a6d33] hover:bg-[#B89758]/10"
+                          >
+                            {c.code}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-[#141414]/45">
+                        Try <span className="font-medium">FESTIVE10</span> or{" "}
+                        <span className="font-medium">WEDDING15</span>
+                      </p>
+                    )}
                   </>
                 )}
               </div>

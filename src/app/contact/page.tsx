@@ -30,7 +30,9 @@ export default function ContactPage() {
   const [trackError, setTrackError] = useState("");
 
   // Appointment form
-  const [apptType, setApptType] = useState("consultation");
+  const [apptType, setApptType] = useState<"virtual_consultation" | "in_store">(
+    "virtual_consultation"
+  );
   const [apptDate, setApptDate] = useState("");
   const [apptSlot, setApptSlot] = useState("11:00 AM - 12:00 PM");
   const [apptLocation, setApptLocation] = useState("Virtual Video Call");
@@ -292,13 +294,13 @@ export default function ContactPage() {
                   </label>
                   <select
                     value={apptType}
-                    onChange={(e) => setApptType(e.target.value)}
+                    onChange={(e) =>
+                      setApptType(e.target.value as "virtual_consultation" | "in_store")
+                    }
                     className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   >
-                    <option value="consultation">Virtual Consultation</option>
-                    <option value="bridal">Bridal Styling</option>
-                    <option value="custom">Custom Design</option>
-                    <option value="store_visit">Boutique Visit</option>
+                    <option value="virtual_consultation">Virtual Consultation</option>
+                    <option value="in_store">In-Store Boutique Visit</option>
                   </select>
                 </div>
                 <div>

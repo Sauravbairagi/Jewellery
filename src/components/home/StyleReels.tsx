@@ -3,7 +3,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
 interface StyleReel {
   id: string;
@@ -178,7 +179,21 @@ function ReelCard({ reel }: { reel: StyleReel }) {
 }
 
 export default function StyleReels() {
+  const cms = useStorefrontCms();
   const trackRef = useRef<HTMLDivElement | null>(null);
+
+  const reels = useMemo<StyleReel[]>(() => {
+    const remote = cms?.["style-stories"]?.filter((i) => i.isActive !== false);
+    if (!remote || remote.length === 0) return REELS;
+    return remote.map((i) => ({
+      id: i._id,
+      hashtag: i.badge || i.subtitle || "#AureliaStyle",
+      title: i.title,
+      href: i.linkUrl || "/collection/necklaces",
+      poster: i.imageUrl || "/images/hero/bridal-hero.jpg",
+      videoSrc: i.videoUrl || undefined,
+    }));
+  }, [cms]);
 
   const scrollTrack = (dir: -1 | 1) => {
     const el = trackRef.current;
@@ -225,7 +240,7 @@ export default function StyleReels() {
         ref={trackRef}
         className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:[scrollbar-width:auto] sm:[&::-webkit-scrollbar]:block"
       >
-        {REELS.map((reel) => (
+        {reels.map((reel) => (
           <ReelCard key={reel.id} reel={reel} />
         ))}
       </div>

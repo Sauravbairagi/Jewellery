@@ -9,6 +9,9 @@ import type {
   ApiCategory,
   ApiCheckoutOrderResponse,
   ApiCheckoutSummary,
+  ApiCmsItem,
+  ApiCmsType,
+  ApiCoupon,
   ApiEnquiry,
   ApiExchangeRequest,
   ApiGstType,
@@ -24,6 +27,8 @@ import type {
   ApiReturnRequest,
   ApiReview,
   ApiReviewListResponse,
+  ApiShippingCheck,
+  ApiStorefrontCms,
   ApiSupportTicket,
   ApiUser,
   ApiWishlist,
@@ -36,6 +41,7 @@ export const healthApi = {
 
 // 2–7. Authentication
 export const authApi = {
+  me: () => apiRequest<{ user: ApiUser }>("/auth/me", { auth: true }),
   register: (body: { name: string; email: string; phone?: string; password: string }) =>
     apiRequest<ApiAuthPayload>("/auth/register", { method: "POST", body }),
   login: (body: { email: string; password: string }) =>
@@ -60,7 +66,13 @@ export const authApi = {
 // 8–13. Customer Profile & Addresses
 export const usersApi = {
   getMe: () => apiRequest<{ user: ApiUser }>("/users/me", { auth: true }),
-  updateMe: (body: { name?: string; email?: string; phone?: string }) =>
+  updateMe: (body: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    ringSize?: string;
+    occasionDate?: string;
+  }) =>
     apiRequest<{ user: ApiUser }>("/users/me", { method: "PATCH", body, auth: true }),
   getAddresses: () =>
     apiRequest<{ addresses: ApiAddress[] }>("/users/me/addresses", { auth: true }),
@@ -94,20 +106,43 @@ export const categoriesApi = {
 export interface ProductQueryParams {
   page?: number;
   limit?: number;
+  q?: string;
+  search?: string;
   category?: string;
   metal?: ApiMetal;
-  sort?: "newest" | "oldest" | "name_asc" | "name_desc" | "weight_asc" | "weight_desc";
+  purity?: string;
+  occasion?: string;
+  isBisHallmarked?: boolean;
+  isFeatured?: boolean;
+  isBestSeller?: boolean;
+  isBridal?: boolean;
+  isNew?: boolean;
+  inStock?: boolean;
+  sort?:
+    | "newest"
+    | "oldest"
+    | "name_asc"
+    | "name_desc"
+    | "weight_asc"
+    | "weight_desc"
+    | "price_asc"
+    | "price_desc"
+    | "rating";
   minWeight?: number;
   maxWeight?: number;
+  minPrice?: number;
+  maxPrice?: number;
 }
 
 export const productsApi = {
   list: (query?: ProductQueryParams) =>
-    apiRequest<ApiProductListResponse>("/products/", {
-      query: query as Record<string, string | number | undefined>,
+    apiRequest<ApiProductListResponse>("/products", {
+      query: query as Record<string, string | number | boolean | undefined>,
     }),
   getBySlug: (slug: string) =>
     apiRequest<{ product: ApiProduct }>(`/products/${slug}`),
+  getRelated: (slug: string) =>
+    apiRequest<{ products: ApiProduct[] }>(`/products/${slug}/related`),
 };
 
 // 27–28. Public Metal Rates
@@ -134,7 +169,15 @@ export const pricingApi = {
 // 31–37. Customer Cart & Coupons
 export const cartApi = {
   get: (gstType: ApiGstType = "cgst_sgst") =>
-    apiRequest<{ cart: ApiCart }>("/cart/", { auth: true, query: { gstType } }),
+    apiRequest<{ cart: ApiCart }>("/cart", { auth: true, query: { gstType } }),
+  merge: (
+    items: Array<{ productId: string; variantId?: string | null; quantity?: number }>
+  ) =>
+    apiRequest<{ cart: ApiCart }>("/cart/merge", {
+      method: "POST",
+      body: { items },
+      auth: true,
+    }),
   addItem: (
     body: { productId: string; variantId?: string | null; quantity?: number },
     gstType: ApiGstType = "cgst_sgst"
@@ -195,11 +238,47 @@ export const wishlistApi = {
     }),
 };
 
+// Public Coupons
+export const couponsApi = {
+  listActive: () => apiRequest<{ coupons: ApiCoupon[] }>("/coupons/active"),
+};
+
+// Public Shipping Serviceability
+export const shippingApi = {
+  check: (pincode: string) =>
+    apiRequest<ApiShippingCheck>("/shipping/check", { query: { pincode } }),
+};
+
+// Public Storefront CMS
+export const cmsApi = {
+  getStorefront: () =>
+    apiRequest<ApiStorefrontCms>("/cms/storefront"),
+  getByType: (type: ApiCmsType) =>
+    apiRequest<{ items?: ApiCmsItem[] } | ApiCmsItem[]>(`/cms/${type}`),
+  getBanners: (placement: "hero" | "promo") =>
+    apiRequest<{ banners?: ApiCmsItem[]; items?: ApiCmsItem[] }>("/banners", {
+      query: { placement },
+    }),
+  getReels: () =>
+    apiRequest<{ reels?: ApiCmsItem[]; stories?: ApiCmsItem[]; items?: ApiCmsItem[] }>("/reels"),
+  getStories: () =>
+    apiRequest<{ stories?: ApiCmsItem[]; reels?: ApiCmsItem[]; items?: ApiCmsItem[] }>("/stories"),
+  getOccasions: () =>
+    apiRequest<{ occasions?: ApiCmsItem[]; items?: ApiCmsItem[] }>("/occasions"),
+  getSocialLinks: () =>
+    apiRequest<{ items?: ApiCmsItem[]; socialLinks?: ApiCmsItem[] } | ApiCmsItem[]>(
+      "/cms/social-links"
+    ),
+};
+
 // 45–46. Checkout
 export interface CheckoutBody {
   addressId?: string;
   shippingAddress?: ApiAddressInput;
   gstType?: ApiGstType;
+  paymentMethod?: "razorpay" | "cod";
+  deliverySpeed?: "standard" | "express";
+  giftNote?: string;
   shippingFee?: number;
   idempotencyKey?: string;
 }

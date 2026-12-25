@@ -3,13 +3,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import { checkoutApi, paymentsApi } from "@/lib/api/services";
+import { checkoutApi, couponsApi, paymentsApi, shippingApi } from "@/lib/api/services";
 import { ApiError } from "@/lib/api/client";
 import { isMongoId, useStore } from "@/lib/store";
 import { formatINR } from "@/lib/formatters";
+import type { ApiCoupon, ApiShippingCheck } from "@/lib/api/types";
 import type { Order } from "@/types/jewellery";
 
 declare global {
@@ -84,9 +85,58 @@ export default function CheckoutPage() {
   const [upiId, setUpiId] = useState("");
   const [giftNote, setGiftNote] = useState("");
 
-  // Promo
+  // Promo & Shipping check
   const [promoCode, setPromoCode] = useState("");
   const [promoError, setPromoError] = useState("");
+  const [activeCoupons, setActiveCoupons] = useState<ApiCoupon[]>([]);
+  const [shippingCheck, setShippingCheck] = useState<ApiShippingCheck | null>(null);
+  const [shippingCheckMsg, setShippingCheckMsg] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    couponsApi
+      .listActive()
+      .then((res) => {
+        if (active && Array.isArray(res.coupons)) setActiveCoupons(res.coupons);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (selectedAddressId !== "new") return;
+    if (pincode.length !== 6) {
+      Promise.resolve().then(() => {
+        setShippingCheck(null);
+        setShippingCheckMsg("");
+      });
+      return;
+    }
+    let active = true;
+    shippingApi
+      .check(pincode)
+      .then((res) => {
+        if (!active) return;
+        setShippingCheck(res);
+        setShippingCheckMsg(
+          res.message ||
+            (res.serviceable === false || res.available === false
+              ? "Delivery is not yet available for this pincode."
+              : `Deliverable in ${res.estimatedDays || res.edd || "3–5 business days"}.`)
+        );
+      })
+      .catch(() => {
+        if (active) {
+          setShippingCheck(null);
+          setShippingCheckMsg("");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [pincode, selectedAddressId]);
 
   // Validation & Confirmation
   const [formError, setFormError] = useState("");
@@ -148,11 +198,18 @@ export default function CheckoutPage() {
 
     setSubmitting(true);
     try {
-      // Live backend Razorpay Checkout flow when signed in with synced MongoDB products
-      if (hasBackendCart && paymentMethod !== "cod") {
+      // Live backend Checkout flow (supports both Razorpay and COD!) when signed in with MongoDB products
+      if (hasBackendCart) {
         const checkoutPayload =
           chosenSaved && isMongoId(chosenSaved.id)
-            ? { addressId: chosenSaved.id, gstType: "cgst_sgst" as const, shippingFee }
+            ? {
+                addressId: chosenSaved.id,
+                gstType: "cgst_sgst" as const,
+                paymentMethod: paymentMethod === "cod" ? ("cod" as const) : ("razorpay" as const),
+                deliverySpeed,
+                giftNote: giftNote.trim() || undefined,
+                shippingFee,
+              }
             : {
                 shippingAddress: {
                   label: addrLabel,
@@ -165,6 +222,9 @@ export default function CheckoutPage() {
                   country: "India",
                 },
                 gstType: "cgst_sgst" as const,
+                paymentMethod: paymentMethod === "cod" ? ("cod" as const) : ("razorpay" as const),
+                deliverySpeed,
+                giftNote: giftNote.trim() || undefined,
                 shippingFee,
               };
 
@@ -173,6 +233,28 @@ export default function CheckoutPage() {
           checkoutPayload,
           `idem-${Date.now()}`
         );
+
+        // If COD, backend confirms order without opening Razorpay modal
+        if (paymentMethod === "cod") {
+          await refreshAccountData();
+          setConfirmedPaymentLabel(paymentLabels.cod);
+          setConfirmedOrder({
+            id: created.order.orderNumber || created.order._id,
+            apiId: created.order._id,
+            placedAt: created.order.createdAt || new Date().toISOString(),
+            status: "Confirmed",
+            items: cart,
+            subtotal,
+            discount,
+            total: grandTotal,
+            promoCode: promo,
+            shippingAddress: chosenSaved
+              ? `${chosenSaved.recipient}, ${chosenSaved.line1}, ${chosenSaved.city}, ${chosenSaved.state} – ${chosenSaved.pincode}`
+              : `${fullName.trim()}, ${line1.trim()}, ${city.trim()}, ${stateName.trim()} – ${pincode.trim()}`,
+          });
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return;
+        }
 
         const rzpOrderId =
           created.razorpay?.orderId ||
@@ -560,6 +642,17 @@ export default function CheckoutPage() {
                     placeholder="400001"
                     className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   />
+                  {shippingCheckMsg && (
+                    <p
+                      className={`mt-1 text-[11px] font-medium ${
+                        shippingCheck?.serviceable === false || shippingCheck?.available === false
+                          ? "text-red-600"
+                          : "text-emerald-700"
+                      }`}
+                    >
+                      {shippingCheckMsg}
+                    </p>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#141414]/60">
@@ -813,6 +906,20 @@ export default function CheckoutPage() {
                     </Button>
                   </div>
                   {promoError && <p className="mt-1.5 text-[11px] text-red-600">{promoError}</p>}
+                  {activeCoupons.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {activeCoupons.slice(0, 3).map((c) => (
+                        <button
+                          key={c._id}
+                          type="button"
+                          onClick={() => void applyPromo(c.code)}
+                          className="rounded-full border border-[#B89758]/40 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#8a6d33] hover:bg-[#B89758]/10"
+                        >
+                          {c.code}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
             </div>

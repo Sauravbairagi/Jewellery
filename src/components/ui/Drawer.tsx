@@ -10,6 +10,7 @@ interface DrawerProps {
   side?: "right" | "left";
   children: ReactNode;
   title?: string;
+  widthClassName?: string;
 }
 
 export default function Drawer({
@@ -18,6 +19,7 @@ export default function Drawer({
   side = "right",
   children,
   title,
+  widthClassName = "w-full max-w-md",
 }: DrawerProps) {
   useEffect(() => {
     if (!open) return;
@@ -42,7 +44,7 @@ export default function Drawer({
         onClick={onClose}
       />
       <aside
-        className={`absolute top-0 ${sideClass} flex h-full w-full max-w-md flex-col bg-[#FAF8F5] shadow-2xl transition-transform duration-300 ease-out ${
+        className={`absolute top-0 ${sideClass} flex h-full ${widthClassName} flex-col bg-[#FAF8F5] shadow-2xl transition-transform duration-300 ease-out ${
           open ? "translate-x-0" : translate
         }`}
       >

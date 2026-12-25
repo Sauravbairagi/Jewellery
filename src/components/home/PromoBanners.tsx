@@ -3,8 +3,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
+import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
 interface BannerSlide {
   id: string;
@@ -82,11 +83,30 @@ const SLIDES: BannerSlide[] = [
 const AUTO_INTERVAL_MS = 4000;
 
 export default function PromoBanners() {
+  const cms = useStorefrontCms();
+  const slides = useMemo<BannerSlide[]>(() => {
+    const items = cms?.["promo-banners"]?.filter((i) => i.isActive !== false && i.imageUrl);
+    if (!items || items.length === 0) return SLIDES;
+    return items.map((item) => ({
+      id: item._id,
+      eyebrow: item.subtitle || "Featured",
+      title: item.title,
+      highlight: (item.metadata?.highlight as string) || "",
+      subtitle: item.description || "",
+      ctaLabel: item.ctaText || "Shop Now",
+      ctaHref: item.linkUrl || "/collection/necklaces",
+      promoChip: item.badge,
+      image: item.imageUrl!,
+      mobileImage: (item.metadata?.mobileImageUrl as string) || item.imageUrl!,
+      imageAlt: item.title,
+    }));
+  }, [cms]);
+
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  const count = SLIDES.length;
+  const count = slides.length;
 
   const goTo = useCallback(
     (index: number) => {
@@ -145,7 +165,7 @@ export default function PromoBanners() {
           className="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{ transform: `translateX(-${active * 100}%)` }}
         >
-          {SLIDES.map((slide) => (
+          {slides.map((slide) => (
             <div
               key={slide.id}
               className="relative min-w-full bg-[#ece5d8] text-[#141414]"
@@ -264,7 +284,7 @@ export default function PromoBanners() {
 
         {/* Bottom indicator pills */}
         <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#141414]/10 bg-white/80 px-3 py-1.5 backdrop-blur-sm">
-          {SLIDES.map((s, i) => {
+          {slides.map((s, i) => {
             const isActive = i === active;
             return (
               <button

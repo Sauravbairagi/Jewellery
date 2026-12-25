@@ -2,11 +2,22 @@
 import type {
   ApiAddress,
   ApiCart,
+  ApiCategory,
   ApiMetal,
   ApiOrder,
+  ApiProduct,
   ApiWishlist,
 } from "@/lib/api/types";
-import type { CartItem, MetalType, Order, SavedAddress } from "@/types/jewellery";
+import type {
+  CartItem,
+  CategoryInfo,
+  CategorySlug,
+  MetalType,
+  Order,
+  Product,
+  Purity,
+  SavedAddress,
+} from "@/types/jewellery";
 
 export function apiMetalToUi(metal: ApiMetal): MetalType {
   switch (metal) {
@@ -135,5 +146,84 @@ export function mapApiOrder(order: ApiOrder): Order {
     trackingNumber: order.tracking?.trackingNumber,
     trackingUrl: order.tracking?.url,
     carrier: order.tracking?.carrier,
+  };
+}
+
+export function mapApiCategory(cat: ApiCategory): CategoryInfo {
+  const imageUrl =
+    typeof cat.image === "string"
+      ? cat.image
+      : cat.image?.url || "/images/categories/necklaces.jpg";
+  return {
+    slug: cat.slug as CategorySlug,
+    label: cat.name,
+    blurb: cat.description || "",
+    image: imageUrl,
+  };
+}
+
+export function mapApiProduct(p: ApiProduct): Product {
+  const catObj = typeof p.category === "object" && p.category ? p.category : null;
+  const categorySlug = (catObj?.slug || "necklaces") as CategorySlug;
+  const categoryLabel = catObj?.name || "Collection";
+  const images = (p.images || [])
+    .map((img) => (typeof img === "string" ? img : img?.url || ""))
+    .filter(Boolean);
+  const fallbackImages = images.length > 0 ? images : ["/images/products/kundan-choker-1.jpg"];
+
+  const mappedVariants =
+    Array.isArray(p.variants) && p.variants.length > 0
+      ? p.variants.map((v, idx) => ({
+          id: v._id || v.id || `${p._id}-v-${idx}`,
+          metal: apiMetalToUi(v.metal || p.metal),
+          purity: (v.purity || p.purity || "22K") as Purity,
+          netWeightGrams: v.netWeightGrams ?? p.weights?.netWeightGrams ?? 0,
+          ratePerGram: 0,
+          makingChargePercent: v.makingChargePercent ?? v.makingCharges?.value ?? 0,
+          sku: v.sku || p.sku,
+          inStock: v.stock !== undefined ? v.stock > 0 : (p.stock ?? 1) > 0,
+        }))
+      : [
+          {
+            id: p._id,
+            metal: apiMetalToUi(p.metal),
+            purity: (p.purity || "22K") as Purity,
+            netWeightGrams: p.weights?.netWeightGrams ?? 0,
+            ratePerGram: 0,
+            makingChargePercent: p.makingCharges?.value ?? 0,
+            sku: p.sku,
+            inStock: (p.stock ?? 1) > 0,
+          },
+        ];
+
+  const basePrice = Math.round(
+    p.basePrice ?? p.pricing?.finalPrice ?? p.pricing?.total ?? p.price ?? 0
+  );
+
+  const gemstones = (p.stones || [])
+    .map((s) => (typeof s === "string" ? s : s?.name || ""))
+    .filter(Boolean);
+
+  return {
+    id: p._id,
+    slug: p.slug,
+    name: p.name,
+    subtitle: p.subtitle || `${p.purity} ${apiMetalToUi(p.metal)}`,
+    description: p.description || "",
+    category: categorySlug,
+    categoryLabel,
+    images: fallbackImages,
+    basePrice,
+    compareAtPrice: p.compareAtPrice,
+    variants: mappedVariants,
+    bisHallmark: p.bisHallmark || p.hallmark || "BIS 916 Hallmarked",
+    certifiedDiamonds: Boolean(gemstones.some((g) => g.toLowerCase().includes("diamond"))),
+    gemstones: gemstones.length > 0 ? gemstones : undefined,
+    occasion: p.occasion,
+    rating: p.rating ?? 4.8,
+    reviewCount: p.reviewCount ?? 0,
+    isBestSeller: p.isBestSeller,
+    isBridal: p.isBridal,
+    isNew: p.isNew,
   };
 }

@@ -6,6 +6,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { products } from "@/data/products";
 import { formatINR } from "@/lib/formatters";
+import { productsApi } from "@/lib/api/services";
+import { mapApiProduct } from "@/lib/api/adapters";
+import type { Product } from "@/types/jewellery";
 
 interface NavbarSearchProps {
   autoFocus?: boolean;
@@ -22,6 +25,7 @@ export default function NavbarSearch({
 }: NavbarSearchProps) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const [remoteResults, setRemoteResults] = useState<Product[] | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -35,7 +39,35 @@ export default function NavbarSearch({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, []);
 
-  const results = useMemo(() => {
+  // Debounced live backend search (GET /products?q=...) with silent local fallback
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2) {
+      Promise.resolve().then(() => setRemoteResults(null));
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(() => {
+      productsApi
+        .list({ q: term, limit: 6 })
+        .then((res) => {
+          if (!active) return;
+          const mapped = (res.products || []).map(mapApiProduct);
+          setRemoteResults(mapped.length > 0 ? mapped : null);
+        })
+        .catch(() => {
+          if (active) setRemoteResults(null);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  const localResults = useMemo(() => {
     const term = query.trim().toLowerCase();
     if (!term) return [];
     return products
@@ -54,6 +86,7 @@ export default function NavbarSearch({
       .slice(0, 6);
   }, [query]);
 
+  const results = remoteResults ?? localResults;
   const showDropdown = open && query.trim().length > 0;
 
   return (
@@ -97,6 +130,7 @@ export default function NavbarSearch({
             aria-label="Clear search"
             onClick={() => {
               setQuery("");
+              setRemoteResults(null);
               inputRef.current?.focus();
             }}
             className="shrink-0 text-[#141414]/40 transition-colors hover:text-[#141414]"
@@ -129,6 +163,7 @@ export default function NavbarSearch({
                     onClick={() => {
                       setOpen(false);
                       setQuery("");
+                      setRemoteResults(null);
                       onNavigate?.();
                     }}
                     className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[#FAF8F5]"

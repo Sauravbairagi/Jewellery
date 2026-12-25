@@ -1,13 +1,15 @@
 // src/app/collection/[slug]/CollectionClient.tsx
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import ProductCard from "@/components/product/ProductCard";
 import FilterSidebar, {
   DEFAULT_FILTERS,
   type FilterState,
 } from "@/components/product/FilterSidebar";
+import { productsApi } from "@/lib/api/services";
+import { mapApiProduct, uiMetalToApi } from "@/lib/api/adapters";
 import type { Product } from "@/types/jewellery";
 
 type SortKey = "featured" | "price-asc" | "price-desc" | "rating";
@@ -26,8 +28,45 @@ export default function CollectionClient({
     occasions: initialOccasion ? [initialOccasion] : [],
   }));
   const [sortBy, setSortBy] = useState<SortKey>("featured");
+  const [remoteProducts, setRemoteProducts] = useState<Product[] | null>(null);
 
-  const filtered = useMemo(() => {
+  // Live backend filter & sort (GET /products) with seamless fallback to local catalog
+  useEffect(() => {
+    let active = true;
+    const apiSort =
+      sortBy === "price-asc"
+        ? "price_asc"
+        : sortBy === "price-desc"
+        ? "price_desc"
+        : sortBy === "rating"
+        ? "rating"
+        : "newest";
+
+    productsApi
+      .list({
+        category: activeCategory,
+        metal: filters.metals.length === 1 ? uiMetalToApi(filters.metals[0]) : undefined,
+        purity: filters.purities.length === 1 ? filters.purities[0] : undefined,
+        occasion: filters.occasions.length === 1 ? filters.occasions[0] : undefined,
+        maxPrice: filters.maxPrice < 2500000 ? filters.maxPrice : undefined,
+        sort: apiSort,
+        limit: 50,
+      })
+      .then((res) => {
+        if (!active) return;
+        const mapped = (res.products || []).map(mapApiProduct);
+        setRemoteProducts(mapped.length > 0 ? mapped : null);
+      })
+      .catch(() => {
+        if (active) setRemoteProducts(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeCategory, filters, sortBy]);
+
+  const localFiltered = useMemo(() => {
     const matches = products.filter((p) => {
       const priceOk = p.basePrice <= filters.maxPrice;
       const variantMatches = p.variants.some((v) => {
@@ -54,6 +93,8 @@ export default function CollectionClient({
     }
     return matches;
   }, [products, filters, sortBy]);
+
+  const filtered = remoteProducts ?? localFiltered;
 
   return (
     <div className="flex flex-col gap-7 lg:flex-row lg:items-start">

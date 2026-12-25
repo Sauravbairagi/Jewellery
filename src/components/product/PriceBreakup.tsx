@@ -1,4 +1,5 @@
 // src/components/product/PriceBreakup.tsx
+import Link from "next/link";
 import type { PriceBreakup } from "@/types/jewellery";
 import { formatINR, formatWeight } from "@/lib/formatters";
 
@@ -47,6 +48,11 @@ export default function PriceBreakupAccordion({
         <div className="flex justify-between border-t border-[#141414]/10 pt-3 text-base font-semibold">
           <dt>Final Price</dt>
           <dd className="text-[#B89758]">{formatINR(breakup.finalPrice)}</dd>
+        </div>
+        <div className="pt-1 text-right">
+          <Link href="/rates" className="text-[11px] font-medium text-[#B89758] hover:underline">
+            View live metal rates →
+          </Link>
         </div>
       </dl>
     </details>

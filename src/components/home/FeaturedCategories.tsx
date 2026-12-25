@@ -1,9 +1,36 @@
 // src/components/home/FeaturedCategories.tsx
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
-import { categories } from "@/data/products";
+import { useEffect, useState } from "react";
+import { categories as fallbackCategories } from "@/data/products";
+import { categoriesApi } from "@/lib/api/services";
+import { mapApiCategory } from "@/lib/api/adapters";
+import type { CategoryInfo } from "@/types/jewellery";
 
 export default function FeaturedCategories() {
+  const [items, setItems] = useState<CategoryInfo[]>(fallbackCategories);
+
+  useEffect(() => {
+    let active = true;
+    categoriesApi
+      .list()
+      .then((res) => {
+        if (!active) return;
+        const mapped = (res.categories || [])
+          .filter((c) => c.isActive !== false)
+          .map(mapApiCategory);
+        if (mapped.length > 0) setItems(mapped);
+      })
+      .catch(() => {
+        // Keep local categories when backend is offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <section className="container-luxury py-12 md:py-14">
       <div className="mb-8 text-center">
@@ -16,7 +43,7 @@ export default function FeaturedCategories() {
       </div>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6 lg:gap-4">
-        {categories.map((c, i) => (
+        {items.map((c, i) => (
           <Link
             key={c.slug}
             href={`/collection/${c.slug}`}

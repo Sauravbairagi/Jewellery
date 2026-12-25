@@ -1,7 +1,8 @@
 // src/components/home/TrustBadges.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
 const BADGES = [
   {
@@ -39,10 +40,21 @@ const BADGES = [
 const SLIDE_INTERVAL_MS = 3200;
 
 export default function TrustBadges() {
+  const cms = useStorefrontCms();
+  const badges = useMemo(() => {
+    const remote = cms?.["trust-cards"]?.filter((i) => i.isActive !== false && i.title);
+    if (!remote || remote.length === 0) return BADGES;
+    return remote.map((i, idx) => ({
+      title: i.title,
+      desc: i.description || i.subtitle || "",
+      icon: i.icon || BADGES[idx % BADGES.length].icon,
+    }));
+  }, [cms]);
+
   const [index, setIndex] = useState(0);
   const [animate, setAnimate] = useState(true);
   const [paused, setPaused] = useState(false);
-  const count = BADGES.length;
+  const count = badges.length;
 
   useEffect(() => {
     if (paused) return;
@@ -60,7 +72,7 @@ export default function TrustBadges() {
     }
   };
 
-  const items = [...BADGES, ...BADGES];
+  const items = [...badges, ...badges];
 
   return (
     <section

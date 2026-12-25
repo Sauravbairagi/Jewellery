@@ -64,6 +64,7 @@ interface StoreState {
   updateProfile: (profile: UserProfile) => Promise<void>;
   clearProfile: () => void;
   addAddress: (address: Omit<SavedAddress, "id">) => Promise<void>;
+  updateAddress: (id: string, address: Partial<Omit<SavedAddress, "id">>) => Promise<void>;
   removeAddress: (id: string) => Promise<void>;
   setDefaultAddress: (id: string) => Promise<void>;
   placeOrder: (shippingAddress: string) => Order | null;
@@ -203,6 +204,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fullName: u.name || current.fullName,
         email: u.email || current.email,
         phone: u.phone || current.phone,
+        ringSize: u.ringSize ?? current.ringSize,
+        occasionDate: u.occasionDate ?? current.occasionDate,
       });
     }
 
@@ -244,8 +247,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    usersApi
-      .getMe()
+    authApi
+      .me()
       .then(async ({ user }) => {
         if (!active) return;
         setAuthUser(user);
@@ -264,6 +267,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [syncAccountData]);
 
+  const mergeGuestCart = useCallback(async () => {
+    const localCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+    const mergeable = localCart
+      .filter((c) => isMongoId(c.productId))
+      .map((c) => ({
+        productId: c.productId,
+        variantId: isMongoId(c.variantId) ? c.variantId : null,
+        quantity: c.quantity,
+      }));
+    if (mergeable.length === 0) return;
+    try {
+      const { cart: apiCart } = await cartApi.merge(mergeable);
+      writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+    } catch {
+      // Keep local guest items untouched if merge fails
+    }
+  }, []);
+
   const login = useCallback(
     async (email: string, password: string) => {
       const res = await authApi.login({ email, password });
@@ -275,10 +296,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fullName: res.user.name || current.fullName,
         email: res.user.email || current.email,
         phone: res.user.phone || current.phone,
+        ringSize: res.user.ringSize ?? current.ringSize,
+        occasionDate: res.user.occasionDate ?? current.occasionDate,
       });
+      await mergeGuestCart();
       await syncAccountData();
     },
-    [syncAccountData]
+    [mergeGuestCart, syncAccountData]
   );
 
   const register = useCallback(
@@ -292,9 +316,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         email: res.user.email,
         phone: res.user.phone || body.phone || "",
       });
+      await mergeGuestCart();
       await syncAccountData();
     },
-    [syncAccountData]
+    [mergeGuestCart, syncAccountData]
   );
 
   const logout = useCallback(async (allSessions = false) => {
@@ -425,6 +450,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           name: next.fullName || undefined,
           email: next.email || undefined,
           phone: next.phone || undefined,
+          ringSize: next.ringSize || undefined,
+          occasionDate: next.occasionDate || undefined,
         });
         setAuthUser(user);
       }
@@ -475,6 +502,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         isDefault: makeDefault,
       };
       writeStorage<SavedAddress[]>(ADDRESSES_KEY, [created, ...cleaned]);
+    },
+    [authUser]
+  );
+
+  const updateAddress = useCallback(
+    async (id: string, patch: Partial<Omit<SavedAddress, "id">>) => {
+      if (authUser && isMongoId(id)) {
+        try {
+          const res = await usersApi.updateAddress(id, {
+            label: patch.label,
+            fullName: patch.recipient,
+            phone: patch.phone,
+            line1: patch.line1,
+            city: patch.city,
+            state: patch.state,
+            postalCode: patch.pincode,
+            isDefault: patch.isDefault,
+          });
+          if (Array.isArray(res.addresses)) {
+            writeStorage<SavedAddress[]>(
+              ADDRESSES_KEY,
+              res.addresses.map(mapApiAddress)
+            );
+            return;
+          }
+        } catch {
+          // Fall back to local update if offline
+        }
+      }
+      const prev = readSnapshot<SavedAddress[]>(ADDRESSES_KEY, EMPTY_ADDRESSES);
+      const next = prev.map((a) => {
+        if (a.id === id) return { ...a, ...patch };
+        if (patch.isDefault) return { ...a, isDefault: false };
+        return a;
+      });
+      writeStorage<SavedAddress[]>(ADDRESSES_KEY, next);
     },
     [authUser]
   );
@@ -625,6 +688,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateProfile,
     clearProfile,
     addAddress,
+    updateAddress,
     removeAddress,
     setDefaultAddress,
     placeOrder,

@@ -3,8 +3,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
+import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
 interface HeroSlide {
   id: string;
@@ -94,10 +95,34 @@ const HERO_SLIDES: HeroSlide[] = [
 const AUTO_INTERVAL_MS = 4500;
 
 export default function HeroSection() {
+  const cms = useStorefrontCms();
+  const slides = useMemo<HeroSlide[]>(() => {
+    const items = cms?.["hero-banners"]?.filter((i) => i.isActive !== false && i.imageUrl);
+    if (!items || items.length === 0) return HERO_SLIDES;
+    return items.map((item) => ({
+      id: item._id,
+      eyebrow: item.badge || item.subtitle || "Featured",
+      titleLine1: item.title,
+      titleHighlight: (item.metadata?.highlight as string) || "",
+      description: item.description || "",
+      primaryCta: {
+        label: item.ctaText || "Explore Collection",
+        href: item.linkUrl || "/collection/bridal-sets",
+      },
+      secondaryCta: {
+        label: (item.metadata?.secondaryCtaText as string) || "View All",
+        href: (item.metadata?.secondaryLinkUrl as string) || "/collection/necklaces",
+      },
+      image: item.imageUrl!,
+      mobileImage: (item.metadata?.mobileImageUrl as string) || item.imageUrl!,
+      imageAlt: item.title,
+    }));
+  }, [cms]);
+
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
-  const count = HERO_SLIDES.length;
+  const count = slides.length;
 
   const goTo = useCallback(
     (idx: number) => setActive(((idx % count) + count) % count),
@@ -150,7 +175,7 @@ export default function HeroSection() {
         className="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
         style={{ transform: `translateX(-${active * 100}%)` }}
       >
-        {HERO_SLIDES.map((slide, index) => (
+        {slides.map((slide, index) => (
           <div
             key={slide.id}
             className="relative min-w-full bg-[#ede5d8] text-[#141414]"
@@ -308,7 +333,7 @@ export default function HeroSection() {
       {/* <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20">
         <div className="container-luxury flex items-center justify-center gap-3 md:justify-between">
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#141414]/10 bg-white/80 px-3 py-1.5 backdrop-blur-sm">
-            {HERO_SLIDES.map((s, i) => {
+            {slides.map((s, i) => {
               const isActive = i === active;
               return (
                 <button

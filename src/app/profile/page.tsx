@@ -8,6 +8,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import ProductCard from "@/components/product/ProductCard";
+import {
+  InvoiceModal,
+  OrderReasonModal,
+  SupportTicketModal,
+  TrackingModal,
+} from "@/components/profile/ProfileModals";
 import { products } from "@/data/products";
 import { formatINR } from "@/lib/formatters";
 import { isMongoId, useStore } from "@/lib/store";
@@ -49,6 +55,7 @@ function ProfileContent() {
     updateProfile,
     addresses,
     addAddress,
+    updateAddress,
     removeAddress,
     setDefaultAddress,
     orders,
@@ -68,14 +75,31 @@ function ProfileContent() {
   const [actionMsg, setActionMsg] = useState("");
   const [actionError, setActionError] = useState("");
 
-  // Order action modal/panel state
-  const [orderInfo, setOrderInfo] = useState<Record<string, string>>({});
+  // Order modals state
+  const [trackingModal, setTrackingModal] = useState<{
+    order: Order;
+    data: Record<string, unknown> | null;
+  } | null>(null);
+  const [invoiceModal, setInvoiceModal] = useState<{
+    order: Order;
+    data: Record<string, unknown> | null;
+  } | null>(null);
+  const [reasonModal, setReasonModal] = useState<{
+    order: Order;
+    mode: "cancel" | "return" | "exchange";
+  } | null>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [reasonBusy, setReasonBusy] = useState(false);
+  const [activeTicket, setActiveTicket] = useState<ApiSupportTicket | null>(null);
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
 
   // Appointments state
   const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
   const [apptDate, setApptDate] = useState("");
   const [apptSlot, setApptSlot] = useState("11:00 AM - 12:00 PM");
-  const [apptType, setApptType] = useState("consultation");
+  const [apptType, setApptType] = useState<"virtual_consultation" | "in_store">(
+    "virtual_consultation"
+  );
   const [apptNotes, setApptNotes] = useState("");
 
   // Support tickets state
@@ -144,10 +168,17 @@ function ProfileContent() {
     }
   };
 
-  const handleAddAddress = async (e: React.FormEvent) => {
+  const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!addrForm.recipient.trim() || !addrForm.line1.trim() || !addrForm.city.trim()) return;
-    await addAddress(addrForm);
+    if (editingAddressId) {
+      await updateAddress(editingAddressId, addrForm);
+      setEditingAddressId(null);
+      setActionMsg("Address updated.");
+    } else {
+      await addAddress(addrForm);
+      setActionMsg("Address saved.");
+    }
     setAddrForm({
       label: "Home",
       recipient: "",
@@ -161,44 +192,91 @@ function ProfileContent() {
     setShowAddressForm(false);
   };
 
-  const runOrderAction = async (
-    order: Order,
-    action: "track" | "invoice" | "cancel" | "return" | "exchange"
-  ) => {
+  const openEditAddress = (addr: SavedAddress) => {
+    setEditingAddressId(addr.id);
+    setAddrForm({
+      label: addr.label,
+      recipient: addr.recipient,
+      phone: addr.phone,
+      line1: addr.line1,
+      city: addr.city,
+      state: addr.state,
+      pincode: addr.pincode,
+      isDefault: Boolean(addr.isDefault),
+    });
+    setShowAddressForm(true);
+  };
+
+  const openOrderTracking = async (order: Order) => {
+    setActionError("");
+    if (isAuthenticated && order.apiId && isMongoId(order.apiId)) {
+      try {
+        const res = await ordersApi.getTracking(order.apiId);
+        setTrackingModal({ order, data: res });
+        return;
+      } catch {
+        // Show clean local order tracking modal
+      }
+    }
+    setTrackingModal({ order, data: null });
+  };
+
+  const openOrderInvoice = async (order: Order) => {
+    setActionError("");
+    if (isAuthenticated && order.apiId && isMongoId(order.apiId)) {
+      try {
+        const res = await ordersApi.getInvoice(order.apiId);
+        setInvoiceModal({ order, data: res.invoice });
+        return;
+      } catch {
+        // Show clean printable invoice from order snapshot
+      }
+    }
+    setInvoiceModal({ order, data: null });
+  };
+
+  const submitReasonAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reasonModal) return;
+    const { order, mode } = reasonModal;
+    setReasonBusy(true);
     setActionError("");
     setActionMsg("");
-    const apiId = order.apiId;
-    if (!isAuthenticated || !apiId || !isMongoId(apiId)) {
-      setActionError("Sign in with a backend order to run this action.");
-      return;
-    }
-
     try {
-      if (action === "track") {
-        const res = await ordersApi.getTracking(apiId);
-        setOrderInfo((prev) => ({
-          ...prev,
-          [order.id]: `Tracking: ${JSON.stringify(res).slice(0, 140)}`,
-        }));
-      } else if (action === "invoice") {
-        const res = await ordersApi.getInvoice(apiId);
-        setOrderInfo((prev) => ({
-          ...prev,
-          [order.id]: `Invoice ready: ${JSON.stringify(res.invoice).slice(0, 140)}`,
-        }));
-      } else if (action === "cancel") {
-        await ordersApi.cancel(apiId, "Customer requested cancellation");
+      const apiId = order.apiId;
+      if (!isAuthenticated || !apiId || !isMongoId(apiId)) {
+        setActionError("Sign in with a synced backend order to submit this request.");
+        return;
+      }
+      if (mode === "cancel") {
+        await ordersApi.cancel(apiId, reasonText.trim() || undefined);
         setActionMsg(`Order ${order.id} cancelled.`);
         await refreshAccountData();
-      } else if (action === "return") {
-        const res = await ordersApi.requestReturn(apiId, "Product return requested by customer");
+      } else if (mode === "return") {
+        const res = await ordersApi.requestReturn(apiId, reasonText.trim());
         setActionMsg(`Return requested (${res.returnRequest?._id || "submitted"}).`);
-      } else if (action === "exchange") {
-        const res = await ordersApi.requestExchange(apiId, "Requesting exchange via profile");
+      } else {
+        const res = await ordersApi.requestExchange(apiId, reasonText.trim());
         setActionMsg(`Exchange requested (${res.exchangeRequest?._id || "submitted"}).`);
       }
+      setReasonModal(null);
+      setReasonText("");
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Order action failed.");
+    } finally {
+      setReasonBusy(false);
+    }
+  };
+
+  const openTicketDetail = async (ticket: ApiSupportTicket) => {
+    setActiveTicket(ticket);
+    if (isAuthenticated && isMongoId(ticket._id)) {
+      try {
+        const res = await supportApi.getById(ticket._id);
+        if (res.ticket) setActiveTicket(res.ticket);
+      } catch {
+        // Keep list summary open
+      }
     }
   };
 
@@ -520,7 +598,20 @@ function ProfileContent() {
               <Button
                 variant="gold"
                 size="sm"
-                onClick={() => setShowAddressForm((v) => !v)}
+                onClick={() => {
+                  setEditingAddressId(null);
+                  setAddrForm({
+                    label: "Home",
+                    recipient: "",
+                    phone: "",
+                    line1: "",
+                    city: "",
+                    state: "",
+                    pincode: "",
+                    isDefault: false,
+                  });
+                  setShowAddressForm((v) => !v);
+                }}
               >
                 {showAddressForm ? "Close Form" : "+ Add Address"}
               </Button>
@@ -528,7 +619,7 @@ function ProfileContent() {
 
             {showAddressForm && (
               <form
-                onSubmit={handleAddAddress}
+                onSubmit={handleSaveAddress}
                 className="grid gap-4 rounded-3xl border border-[#141414]/10 bg-white p-6 sm:grid-cols-2"
               >
                 <div>
@@ -619,8 +710,21 @@ function ProfileContent() {
                 </div>
                 <div className="flex gap-3 sm:col-span-2">
                   <Button type="submit" variant="primary" size="md">
-                    Save Address
+                    {editingAddressId ? "Update Address" : "Save Address"}
                   </Button>
+                  {editingAddressId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="md"
+                      onClick={() => {
+                        setEditingAddressId(null);
+                        setShowAddressForm(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  )}
                 </div>
               </form>
             )}
@@ -646,12 +750,22 @@ function ProfileContent() {
                         <span className="text-sm font-semibold text-[#141414]">{addr.label}</span>
                         {addr.isDefault && <Badge tone="gold">Default</Badge>}
                       </div>
-                      <button
-                        onClick={() => void removeAddress(addr.id)}
-                        className="text-xs text-[#141414]/40 hover:text-red-600"
-                      >
-                        Remove
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => openEditAddress(addr)}
+                          className="text-xs font-medium text-[#B89758] hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeAddress(addr.id)}
+                          className="text-xs text-[#141414]/40 hover:text-red-600"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
                     <p className="mt-3 text-sm font-medium text-[#141414]">{addr.recipient}</p>
                     <p className="mt-1 text-xs leading-relaxed text-[#141414]/60">
@@ -762,33 +876,58 @@ function ProfileContent() {
                     </a>
                   )}
 
-                  {isAuthenticated && order.apiId && isMongoId(order.apiId) && (
-                    <div className="mt-3 flex flex-wrap gap-2 border-t border-[#141414]/8 pt-3">
-                      <Button size="sm" variant="outline" onClick={() => void runOrderAction(order, "track")}>
-                        Track
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => void runOrderAction(order, "invoice")}>
-                        Invoice
-                      </Button>
-                      {order.status !== "Cancelled" && (
-                        <Button size="sm" variant="ghost" onClick={() => void runOrderAction(order, "cancel")}>
-                          Cancel
+                  <div className="mt-3 flex flex-wrap gap-2 border-t border-[#141414]/8 pt-3">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void openOrderTracking(order)}
+                    >
+                      Track
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void openOrderInvoice(order)}
+                    >
+                      Invoice
+                    </Button>
+                    {isAuthenticated && order.apiId && isMongoId(order.apiId) && (
+                      <>
+                        {order.status !== "Cancelled" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setReasonText("");
+                              setReasonModal({ order, mode: "cancel" });
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setReasonText("");
+                            setReasonModal({ order, mode: "return" });
+                          }}
+                        >
+                          Request Return
                         </Button>
-                      )}
-                      <Button size="sm" variant="ghost" onClick={() => void runOrderAction(order, "return")}>
-                        Request Return
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => void runOrderAction(order, "exchange")}>
-                        Request Exchange
-                      </Button>
-                    </div>
-                  )}
-
-                  {orderInfo[order.id] && (
-                    <p className="mt-2 rounded-lg bg-[#FAF8F5] px-3 py-2 text-[11px] text-[#141414]/70">
-                      {orderInfo[order.id]}
-                    </p>
-                  )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setReasonText("");
+                            setReasonModal({ order, mode: "exchange" });
+                          }}
+                        >
+                          Request Exchange
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </article>
               ))
             )}
@@ -816,13 +955,13 @@ function ProfileContent() {
                 >
                   <select
                     value={apptType}
-                    onChange={(e) => setApptType(e.target.value)}
+                    onChange={(e) =>
+                      setApptType(e.target.value as "virtual_consultation" | "in_store")
+                    }
                     className="h-11 rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   >
-                    <option value="consultation">Virtual Consultation</option>
-                    <option value="bridal">Bridal Styling</option>
-                    <option value="custom">Custom Design</option>
-                    <option value="store_visit">Boutique Visit</option>
+                    <option value="virtual_consultation">Virtual Consultation</option>
+                    <option value="in_store">In-Store Boutique Visit</option>
                   </select>
                   <input
                     required
@@ -976,11 +1115,18 @@ function ProfileContent() {
                           <Badge tone="gold">{t.status || "open"}</Badge>
                         </div>
                         <p className="mt-1.5 text-xs text-[#141414]/65">{t.description}</p>
-                        {t.adminNote && (
-                          <p className="mt-2 border-t border-[#141414]/8 pt-2 text-xs text-[#B89758]">
-                            Concierge Note: {t.adminNote}
-                          </p>
-                        )}
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#141414]/8 pt-2.5">
+                          <span className="text-[11px] capitalize text-[#141414]/45">
+                            {t.category?.replace("_", " ") || "general"} · {t.priority || "medium"} priority
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void openTicketDetail(t)}
+                            className="text-xs font-medium text-[#B89758] hover:underline"
+                          >
+                            View Details →
+                          </button>
+                        </div>
                       </article>
                     ))}
                   </div>
@@ -1071,6 +1217,35 @@ function ProfileContent() {
           </section>
         )}
       </div>
+
+      {/* Modals */}
+      <OrderReasonModal
+        open={Boolean(reasonModal)}
+        mode={reasonModal?.mode || "return"}
+        orderId={reasonModal?.order.id || ""}
+        reason={reasonText}
+        busy={reasonBusy}
+        onReasonChange={setReasonText}
+        onClose={() => setReasonModal(null)}
+        onSubmit={submitReasonAction}
+      />
+      <TrackingModal
+        open={Boolean(trackingModal)}
+        order={trackingModal?.order || null}
+        trackingData={trackingModal?.data || null}
+        onClose={() => setTrackingModal(null)}
+      />
+      <InvoiceModal
+        open={Boolean(invoiceModal)}
+        order={invoiceModal?.order || null}
+        invoiceData={invoiceModal?.data || null}
+        onClose={() => setInvoiceModal(null)}
+      />
+      <SupportTicketModal
+        open={Boolean(activeTicket)}
+        ticket={activeTicket}
+        onClose={() => setActiveTicket(null)}
+      />
     </div>
   );
 }

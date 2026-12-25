@@ -1,6 +1,10 @@
 // src/components/home/ShopByOccasion.tsx
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { useMemo } from "react";
+import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
 const OCCASIONS = [
   {
@@ -42,6 +46,18 @@ const OCCASIONS = [
 ];
 
 export default function ShopByOccasion() {
+  const cms = useStorefrontCms();
+  const items = useMemo(() => {
+    const remote = cms?.occasions?.filter((i) => i.isActive !== false && i.imageUrl);
+    if (!remote || remote.length === 0) return OCCASIONS;
+    return remote.map((i) => ({
+      name: i.title,
+      subtitle: i.subtitle || i.description || "",
+      href: i.linkUrl || `/collection/bridal-sets?occasion=${encodeURIComponent(i.title)}`,
+      image: i.imageUrl!,
+    }));
+  }, [cms]);
+
   return (
     <section className="container-luxury py-12 md:py-14" aria-label="Shop by occasion">
       <div className="mb-8 flex flex-col items-center text-center sm:flex-row sm:items-end sm:justify-between sm:text-left">
@@ -62,7 +78,7 @@ export default function ShopByOccasion() {
       </div>
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6">
-        {OCCASIONS.map((item) => (
+        {items.map((item) => (
           <Link
             key={item.name}
             href={item.href}

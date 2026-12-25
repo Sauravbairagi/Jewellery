@@ -43,6 +43,8 @@ export interface ApiUser {
   name: string;
   email: string;
   phone?: string;
+  ringSize?: string;
+  occasionDate?: string;
   role?: "customer" | "admin";
   isActive?: boolean;
   createdAt?: string;
@@ -85,7 +87,7 @@ export interface ApiCategory {
   name: string;
   slug: string;
   description?: string;
-  image?: string;
+  image?: string | { url?: string; alt?: string };
   parent?: string | null;
   isActive?: boolean;
   displayOrder?: number;
@@ -128,15 +130,22 @@ export interface ApiProduct {
     value: number;
   };
   stones?: Array<{ name?: string; weight?: number } | string>;
+  hallmark?: string;
   images?: Array<string | { url?: string }>;
   variants?: ApiProductVariant[];
   stock?: number;
   status?: "draft" | "active" | "inactive" | "archived";
   isFeatured?: boolean;
+  isBestSeller?: boolean;
+  isBridal?: boolean;
+  isNew?: boolean;
+  isBisHallmarked?: boolean;
+  occasion?: string[];
   bisHallmark?: string;
   rating?: number;
   reviewCount?: number;
   basePrice?: number;
+  compareAtPrice?: number;
   price?: number;
   pricing?: ApiPricingBreakup;
 }
@@ -362,3 +371,56 @@ export interface ApiSupportTicket {
   adminNote?: string;
   createdAt?: string;
 }
+
+export interface ApiCoupon {
+  _id: string;
+  code: string;
+  description?: string;
+  discountType: "percentage" | "fixed";
+  discountValue: number;
+  maxDiscount?: number;
+  minOrderAmount?: number;
+  startsAt?: string;
+  expiresAt?: string;
+  isActive?: boolean;
+}
+
+export interface ApiShippingCheck {
+  pincode: string;
+  serviceable?: boolean;
+  available?: boolean;
+  estimatedDays?: string | number;
+  edd?: string;
+  codAvailable?: boolean;
+  expressAvailable?: boolean;
+  shippingFee?: number;
+  message?: string;
+}
+
+export type ApiCmsType =
+  | "hero-banners"
+  | "promo-banners"
+  | "occasions"
+  | "style-stories"
+  | "trust-cards"
+  | "announcements"
+  | "social-links";
+
+export interface ApiCmsItem {
+  _id: string;
+  type?: ApiCmsType;
+  title: string;
+  subtitle?: string;
+  description?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+  linkUrl?: string;
+  ctaText?: string;
+  badge?: string;
+  icon?: string;
+  displayOrder?: number;
+  isActive?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export type ApiStorefrontCms = Partial<Record<ApiCmsType, ApiCmsItem[]>>;

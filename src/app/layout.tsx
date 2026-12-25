@@ -5,7 +5,6 @@ import { StoreProvider } from "@/lib/store";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import TrustBar from "@/components/layout/TrustBar";
-import MobileFloatingNav from "@/components/layout/MobileFloatingNav";
 
 export const metadata: Metadata = {
   title: "Aurelia — Luxury Indian Jewellery",
@@ -31,13 +30,12 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Inter:wght@400;500;600;700&display=swap"
         />
       </head>
-      <body className="min-h-screen bg-[#FAF8F5] pb-24 text-[#141414] lg:pb-0">
+      <body className="min-h-screen bg-[#FAF8F5] text-[#141414]">
         <StoreProvider>
           <TrustBar />
           <Navbar />
           <main>{children}</main>
           <Footer />
-          <MobileFloatingNav />
         </StoreProvider>
       </body>
     </html>
