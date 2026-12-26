@@ -3,7 +3,7 @@ import { Suspense } from "react";
 // import { getProductsByCategory, categories } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
 import CollectionClient from "./CollectionClient";
 
-export default async function CollectionPage({
+async function CollectionContent({
   params,
 }: {
   params: Promise<{ slug: string }>;
@@ -15,7 +15,7 @@ export default async function CollectionPage({
     .join(" ");
 
   return (
-    <div className="container-luxury py-8">
+    <>
       <header className="mb-7">
         <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#B89758]">
           Collection
@@ -28,12 +28,24 @@ export default async function CollectionPage({
         </p>
       </header>
 
+      <CollectionClient activeCategory={slug} />
+    </>
+  );
+}
+
+export default function CollectionPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  return (
+    <div className="container-luxury py-8">
       <Suspense
         fallback={
           <div className="py-12 text-sm text-[#141414]/50">Loading collection…</div>
         }
       >
-        <CollectionClient activeCategory={slug} />
+        <CollectionContent params={params} />
       </Suspense>
     </div>
   );
