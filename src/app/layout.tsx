@@ -1,5 +1,6 @@
 // src/app/layout.tsx
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { StoreProvider } from "@/lib/store";
 import Navbar from "@/components/layout/Navbar";
@@ -33,7 +34,19 @@ export default function RootLayout({
       <body className="min-h-screen bg-[#FAF8F5] text-[#141414]">
         <StoreProvider>
           <TrustBar />
-          <Navbar />
+          <Suspense
+            fallback={
+              <header className="sticky top-0 z-50 h-16 border-b border-[#141414]/8 bg-[#FAF8F5]/95 backdrop-blur-md">
+                <div className="container-luxury flex h-full items-center justify-between">
+                  <span className="heading-serif text-2xl font-semibold tracking-[0.12em] text-[#141414]">
+                    AURELIA
+                  </span>
+                </div>
+              </header>
+            }
+          >
+            <Navbar />
+          </Suspense>
           <main>{children}</main>
           <Footer />
         </StoreProvider>

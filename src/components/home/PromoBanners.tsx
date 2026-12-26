@@ -21,6 +21,7 @@ interface BannerSlide {
   imageAlt: string;
 }
 
+/* Hardcoded fallback disabled — loaded strictly from backend CMS (GET /cms/storefront)
 const SLIDES: BannerSlide[] = [
   {
     id: "bridal-edit",
@@ -79,6 +80,7 @@ const SLIDES: BannerSlide[] = [
     imageAlt: "Modern gold and diamond mangalsutras styled on ivory silk",
   },
 ];
+*/
 
 const AUTO_INTERVAL_MS = 4000;
 
@@ -86,12 +88,15 @@ export default function PromoBanners() {
   const cms = useStorefrontCms();
   const slides = useMemo<BannerSlide[]>(() => {
     const items = cms?.["promo-banners"]?.filter((i) => i.isActive !== false && i.imageUrl);
-    if (!items || items.length === 0) return SLIDES;
+    if (!items || items.length === 0) return [];
     return items.map((item) => ({
       id: item._id,
       eyebrow: item.subtitle || "Featured",
       title: item.title,
-      highlight: (item.metadata?.highlight as string) || "",
+      highlight:
+        (item.metadata?.highlightWord as string) ||
+        (item.metadata?.highlight as string) ||
+        "",
       subtitle: item.description || "",
       ctaLabel: item.ctaText || "Shop Now",
       ctaHref: item.linkUrl || "/collection/necklaces",
@@ -107,6 +112,7 @@ export default function PromoBanners() {
   const touchStartX = useRef<number | null>(null);
 
   const count = slides.length;
+  const safeActive = count > 0 ? active % count : 0;
 
   const goTo = useCallback(
     (index: number) => {
@@ -115,11 +121,11 @@ export default function PromoBanners() {
     [count]
   );
 
-  const next = useCallback(() => goTo(active + 1), [active, goTo]);
-  const prev = useCallback(() => goTo(active - 1), [active, goTo]);
+  const next = useCallback(() => goTo(safeActive + 1), [safeActive, goTo]);
+  const prev = useCallback(() => goTo(safeActive - 1), [safeActive, goTo]);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || count <= 1) return;
     const timer = setInterval(() => {
       setActive((curr) => (curr + 1) % count);
     }, AUTO_INTERVAL_MS);
@@ -142,6 +148,10 @@ export default function PromoBanners() {
     setPaused(false);
   };
 
+  if (count === 0) {
+    return null;
+  }
+
   return (
     <section
       className="container-luxury py-6 md:py-10"
@@ -163,7 +173,7 @@ export default function PromoBanners() {
         {/* Sliding track */}
         <div
           className="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-          style={{ transform: `translateX(-${active * 100}%)` }}
+          style={{ transform: `translateX(-${safeActive * 100}%)` }}
         >
           {slides.map((slide) => (
             <div
@@ -177,6 +187,7 @@ export default function PromoBanners() {
                     src={slide.mobileImage}
                     alt={slide.imageAlt}
                     fill
+                    unoptimized={slide.mobileImage.startsWith("data:")}
                     loading="lazy"
                     decoding="async"
                     sizes="(max-width: 767px) 100vw, 1px"
@@ -217,6 +228,7 @@ export default function PromoBanners() {
                   src={slide.image}
                   alt={slide.imageAlt}
                   fill
+                  unoptimized={slide.image.startsWith("data:")}
                   loading="lazy"
                   decoding="async"
                   sizes="(min-width: 768px) min(100vw, 1280px), 1px"
@@ -285,7 +297,7 @@ export default function PromoBanners() {
         {/* Bottom indicator pills */}
         <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#141414]/10 bg-white/80 px-3 py-1.5 backdrop-blur-sm">
           {slides.map((s, i) => {
-            const isActive = i === active;
+            const isActive = i === safeActive;
             return (
               <button
                 key={s.id}

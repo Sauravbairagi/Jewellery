@@ -12,6 +12,7 @@ interface SocialLinkItem {
   linkUrl: string;
 }
 
+/* Hardcoded fallback disabled — loaded strictly from backend CMS (GET /cms/social-links)
 const DEFAULT_SOCIALS: SocialLinkItem[] = [
   { id: "ig", title: "Instagram", icon: "instagram", linkUrl: "https://instagram.com" },
   { id: "fb", title: "Facebook", icon: "facebook", linkUrl: "https://facebook.com" },
@@ -19,6 +20,7 @@ const DEFAULT_SOCIALS: SocialLinkItem[] = [
   { id: "pi", title: "Pinterest", icon: "pinterest", linkUrl: "https://pinterest.com" },
   { id: "wa", title: "WhatsApp", icon: "whatsapp", linkUrl: "https://wa.me/919876543210" },
 ];
+*/
 
 function renderSocialIcon(iconKey: string): ReactNode {
   const key = iconKey.toLowerCase().trim();
@@ -86,7 +88,7 @@ function renderSocialIcon(iconKey: string): ReactNode {
 }
 
 export default function FooterSocialLinks() {
-  const [links, setLinks] = useState<SocialLinkItem[]>(DEFAULT_SOCIALS);
+  const [links, setLinks] = useState<SocialLinkItem[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -106,15 +108,19 @@ export default function FooterSocialLinks() {
             icon: item.icon || item.title,
             linkUrl: item.linkUrl!,
           }));
-        if (activeLinks.length > 0) setLinks(activeLinks);
+        setLinks(activeLinks);
       })
       .catch(() => {
-        // Keep default icons when backend is offline
+        if (active) setLinks([]);
       });
     return () => {
       active = false;
     };
   }, []);
+
+  if (links.length === 0) {
+    return null;
+  }
 
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2.5" aria-label="Social media">

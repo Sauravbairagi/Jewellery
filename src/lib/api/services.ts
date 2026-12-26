@@ -97,7 +97,7 @@ export const usersApi = {
 
 // 16–17. Public Categories
 export const categoriesApi = {
-  list: () => apiRequest<{ categories: ApiCategory[] }>("/categories/"),
+  list: () => apiRequest<{ categories: ApiCategory[] }>("/categories"),
   getByIdOrSlug: (idOrSlug: string) =>
     apiRequest<{ category: ApiCategory }>(`/categories/${idOrSlug}`),
 };
@@ -148,7 +148,7 @@ export const productsApi = {
 // 27–28. Public Metal Rates
 export const ratesApi = {
   list: (query?: { metal?: ApiMetal; purity?: string }) =>
-    apiRequest<{ rates: ApiRate[] }>("/rates/", { query }),
+    apiRequest<{ rates: ApiRate[] }>("/rates", { query }),
   getHistory: (metal: ApiMetal, purity: string) =>
     apiRequest<ApiRateHistory>(`/rates/${metal}/${encodeURIComponent(purity)}/history`),
 };
@@ -202,7 +202,7 @@ export const cartApi = {
       query: { gstType },
     }),
   clear: (gstType: ApiGstType = "cgst_sgst") =>
-    apiRequest<{ cart: ApiCart }>("/cart/", {
+    apiRequest<{ cart: ApiCart }>("/cart", {
       method: "DELETE",
       auth: true,
       query: { gstType },
@@ -224,7 +224,7 @@ export const cartApi = {
 
 // 38–40. Customer Wishlist
 export const wishlistApi = {
-  get: () => apiRequest<{ wishlist: ApiWishlist }>("/wishlist/", { auth: true }),
+  get: () => apiRequest<{ wishlist: ApiWishlist }>("/wishlist", { auth: true }),
   addItem: (productId: string) =>
     apiRequest<{ wishlist: ApiWishlist }>("/wishlist/items", {
       method: "POST",
@@ -326,7 +326,7 @@ export const paymentsApi = {
 // 53–59. Customer Orders
 export const ordersApi = {
   list: (query?: { page?: number; limit?: number; status?: string }) =>
-    apiRequest<ApiOrderListResponse>("/orders/", { auth: true, query }),
+    apiRequest<ApiOrderListResponse>("/orders", { auth: true, query }),
   getById: (id: string) =>
     apiRequest<{ order: ApiOrder }>(`/orders/${id}`, { auth: true }),
   getTracking: (id: string) =>

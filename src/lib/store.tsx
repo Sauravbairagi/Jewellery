@@ -12,15 +12,18 @@ import {
   type ReactNode,
 } from "react";
 import type { CartItem, Order, SavedAddress, UserProfile } from "@/types/jewellery";
-import { PROMO_CODES } from "@/data/products";
+// import { PROMO_CODES } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
 import { getAccessToken, setAccessToken } from "@/lib/api/client";
 import {
   authApi,
   cartApi,
+  couponsApi,
   ordersApi,
+  productsApi,
   usersApi,
   wishlistApi,
 } from "@/lib/api/services";
+import type { ApiCoupon } from "@/lib/api/types";
 import {
   mapApiAddress,
   mapApiCartItems,
@@ -31,6 +34,12 @@ import type { ApiUser } from "@/lib/api/types";
 
 export const isMongoId = (id?: string | null): boolean =>
   Boolean(id && /^[0-9a-fA-F]{24}$/.test(id));
+
+export const realVariantId = (
+  variantId?: string | null,
+  productId?: string | null
+): string | undefined =>
+  isMongoId(variantId) && variantId !== productId ? variantId! : undefined;
 
 interface StoreState {
   // Auth
@@ -110,10 +119,12 @@ function readSnapshot<T>(key: string, fallback: T): T {
   try {
     raw = window.localStorage.getItem(key);
   } catch {
-    return fallback;
+    const cachedOnly = snapshotCache.get(key);
+    return cachedOnly ? (cachedOnly.value as T) : fallback;
   }
   const cached = snapshotCache.get(key);
-  if (cached && cached.raw === raw) {
+  // If an in-memory write succeeded after QuotaExceededError, prefer it when raw matches
+  if (cached && (cached.raw === raw || cached.raw === "__MEMORY__")) {
     return cached.value as T;
   }
   let value: T = fallback;
@@ -134,10 +145,11 @@ function writeStorage<T>(key: string, value: T) {
     const raw = JSON.stringify(value);
     window.localStorage.setItem(key, raw);
     snapshotCache.set(key, { raw, value });
-    window.dispatchEvent(new Event(STORE_EVENT));
   } catch {
-    // Ignore storage quota or privacy-mode errors
+    // Fallback to in-memory snapshot (e.g. when base64 product images exceed ~5MB localStorage quota)
+    snapshotCache.set(key, { raw: "__MEMORY__", value });
   }
+  window.dispatchEvent(new Event(STORE_EVENT));
 }
 
 function subscribeStorage(callback: () => void) {
@@ -149,6 +161,19 @@ function subscribeStorage(callback: () => void) {
     window.removeEventListener("storage", handler);
     window.removeEventListener(STORE_EVENT, handler);
   };
+}
+
+function normalizeOccasionDate(val: unknown): string {
+  if (!val) return "";
+  if (typeof val === "string") return val.slice(0, 10);
+  if (typeof val === "object") {
+    const obj = val as { birthday?: string | null; anniversary?: string | null };
+    const b = obj.birthday ? String(obj.birthday).slice(0, 10) : "";
+    const a = obj.anniversary ? String(obj.anniversary).slice(0, 10) : "";
+    if (b && a) return `${b} (Anniv: ${a})`;
+    return b || a || "";
+  }
+  return "";
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -167,10 +192,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => readSnapshot<string | null>(PROMO_KEY, null),
     () => null
   );
-  const profile = useSyncExternalStore(
+  const rawProfile = useSyncExternalStore(
     subscribeStorage,
     () => readSnapshot<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE),
     () => DEFAULT_PROFILE
+  );
+  const profile = useMemo<UserProfile>(
+    () => ({
+      ...rawProfile,
+      occasionDate: normalizeOccasionDate(rawProfile.occasionDate),
+    }),
+    [rawProfile]
   );
   const addresses = useSyncExternalStore(
     subscribeStorage,
@@ -185,6 +217,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const [authUser, setAuthUser] = useState<ApiUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [activeCoupons, setActiveCoupons] = useState<ApiCoupon[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    couponsApi
+      .listActive()
+      .then((res) => {
+        if (active && Array.isArray(res.coupons)) setActiveCoupons(res.coupons);
+      })
+      .catch(() => {
+        if (active) setActiveCoupons([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const syncAccountData = useCallback(async () => {
     const [meRes, addrRes, cartRes, wishRes, ordRes] = await Promise.allSettled([
@@ -205,7 +253,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         email: u.email || current.email,
         phone: u.phone || current.phone,
         ringSize: u.ringSize ?? current.ringSize,
-        occasionDate: u.occasionDate ?? current.occasionDate,
+        occasionDate:
+          u.occasionDate !== undefined
+            ? normalizeOccasionDate(u.occasionDate)
+            : normalizeOccasionDate(current.occasionDate),
       });
     }
 
@@ -216,11 +267,68 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       );
     }
 
+    // Prepare mapped cart & orders, then enrich missing images from live backend catalog once
+    let nextCart: CartItem[] | null = null;
     if (cartRes.status === "fulfilled" && cartRes.value.cart) {
-      const mapped = mapApiCartItems(cartRes.value.cart);
-      if (mapped.length > 0) writeStorage<CartItem[]>(CART_KEY, mapped);
+      const prevCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+      const mapped = mapApiCartItems(cartRes.value.cart, prevCart);
+      const localOnly = prevCart.filter((c) => !isMongoId(c.productId));
+      nextCart = [...mapped, ...localOnly];
+    }
+
+    let nextOrders: Order[] | null = null;
+    if (ordRes.status === "fulfilled" && Array.isArray(ordRes.value.orders)) {
+      nextOrders = ordRes.value.orders.map(mapApiOrder);
+    }
+
+    // Keep orders lightweight in localStorage (profile/orders resolves live images in memory to avoid base64 quota errors)
+    const cartNeedsImage = Boolean(
+      nextCart?.some((c) => isMongoId(c.productId) && !c.image)
+    );
+
+    if (cartNeedsImage) {
+      try {
+        const { products: liveProducts } = await productsApi.list({ limit: 50 });
+        const byId = new Map((liveProducts || []).map((p) => [p._id, p]));
+        const bySlug = new Map((liveProducts || []).map((p) => [p.slug, p]));
+        const byName = new Map(
+          (liveProducts || []).map((p) => [p.name.trim().toLowerCase(), p])
+        );
+        const resolveImg = (productId: string, slug: string, name: string) => {
+          const p =
+            byId.get(productId) ||
+            (slug ? bySlug.get(slug) : undefined) ||
+            (name ? byName.get(name.trim().toLowerCase()) : undefined);
+          if (!p) return null;
+          const firstImg = p.images?.[0];
+          const url = typeof firstImg === "string" ? firstImg : firstImg?.url || "";
+          return url ? { url, slug: p.slug, name: p.name } : null;
+        };
+
+        if (nextCart) {
+          nextCart = nextCart.map((c) => {
+            if (c.image) return c;
+            const match = resolveImg(c.productId, c.productSlug, c.name);
+            if (!match) return c;
+            return {
+              ...c,
+              image: match.url,
+              productSlug: c.productSlug || match.slug,
+              name: c.name || match.name,
+            };
+          });
+        }
+      } catch {
+        // Keep un-enriched items if live catalog request fails
+      }
+    }
+
+    if (nextCart && cartRes.status === "fulfilled" && cartRes.value.cart) {
+      writeStorage<CartItem[]>(CART_KEY, nextCart);
       if (cartRes.value.cart.coupon?.code) {
         writeStorage<string | null>(PROMO_KEY, cartRes.value.cart.coupon.code);
+      } else {
+        writeStorage<string | null>(PROMO_KEY, null);
       }
     }
 
@@ -229,8 +337,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (ids.length > 0) writeStorage<string[]>(WISHLIST_KEY, ids);
     }
 
-    if (ordRes.status === "fulfilled" && Array.isArray(ordRes.value.orders)) {
-      writeStorage<Order[]>(ORDERS_KEY, ordRes.value.orders.map(mapApiOrder));
+    if (nextOrders) {
+      writeStorage<Order[]>(ORDERS_KEY, nextOrders);
     }
   }, []);
 
@@ -273,13 +381,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       .filter((c) => isMongoId(c.productId))
       .map((c) => ({
         productId: c.productId,
-        variantId: isMongoId(c.variantId) ? c.variantId : null,
+        variantId: realVariantId(c.variantId, c.productId) ?? null,
         quantity: c.quantity,
       }));
     if (mergeable.length === 0) return;
     try {
       const { cart: apiCart } = await cartApi.merge(mergeable);
-      writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+      writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart, localCart));
     } catch {
       // Keep local guest items untouched if merge fails
     }
@@ -297,7 +405,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         email: res.user.email || current.email,
         phone: res.user.phone || current.phone,
         ringSize: res.user.ringSize ?? current.ringSize,
-        occasionDate: res.user.occasionDate ?? current.occasionDate,
+        occasionDate:
+          res.user.occasionDate !== undefined
+            ? normalizeOccasionDate(res.user.occasionDate)
+            : normalizeOccasionDate(current.occasionDate),
       });
       await mergeGuestCart();
       await syncAccountData();
@@ -350,11 +461,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartApi
           .addItem({
             productId: item.productId,
-            variantId: isMongoId(item.variantId) ? item.variantId : null,
+            variantId: realVariantId(item.variantId, item.productId) ?? null,
             quantity: item.quantity,
           })
           .then(({ cart: apiCart }) => {
-            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+            const latest = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart, latest));
           })
           .catch(() => {
             // Keep optimistic local update if server rejects/offline
@@ -377,7 +489,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartApi
           .removeItem(target.apiItemId)
           .then(({ cart: apiCart }) => {
-            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+            const latest = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart, latest));
           })
           .catch(() => {});
       }
@@ -407,7 +520,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartApi
           .updateItem(target.apiItemId, qty)
           .then(({ cart: apiCart }) => {
-            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+            const latest = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+            writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart, latest));
           })
           .catch(() => {});
       }
@@ -600,20 +714,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (authUser) {
         try {
           const { cart: apiCart } = await cartApi.applyCoupon(key);
-          writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart));
+          const latest = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+          writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart, latest));
           writeStorage<string | null>(PROMO_KEY, apiCart.coupon?.code || key);
           return true;
         } catch {
-          // Fall back to local promo check if offline or mock cart
+          return false;
         }
       }
-      if (PROMO_CODES[key]) {
-        writeStorage<string | null>(PROMO_KEY, key);
+      const matched = activeCoupons.find((c) => c.code.toUpperCase() === key);
+      if (matched) {
+        writeStorage<string | null>(PROMO_KEY, matched.code.toUpperCase());
         return true;
       }
       return false;
     },
-    [authUser]
+    [authUser, activeCoupons]
   );
 
   const removePromo = useCallback(() => {
@@ -623,33 +739,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [authUser]);
 
-  const placeOrder = useCallback((shippingAddress: string): Order | null => {
-    const currentCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
-    if (currentCart.length === 0) return null;
-    const currentPromo = readSnapshot<string | null>(PROMO_KEY, null);
-    const orderSubtotal = currentCart.reduce((sum, c) => sum + c.unitPrice * c.quantity, 0);
-    const pct = currentPromo ? PROMO_CODES[currentPromo]?.percent ?? 0 : 0;
-    const orderDiscount = Math.round((orderSubtotal * pct) / 100);
-    const orderTotal = Math.max(0, orderSubtotal - orderDiscount);
+  const placeOrder = useCallback(
+    (shippingAddress: string): Order | null => {
+      const currentCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+      if (currentCart.length === 0) return null;
+      const currentPromo = readSnapshot<string | null>(PROMO_KEY, null);
+      const orderSubtotal = currentCart.reduce(
+        (sum, c) => sum + c.unitPrice * c.quantity,
+        0
+      );
+      const coupon = currentPromo
+        ? activeCoupons.find(
+            (c) => c.code.toUpperCase() === currentPromo.toUpperCase()
+          )
+        : undefined;
+      const orderDiscount = coupon
+        ? coupon.discountType === "percentage"
+          ? Math.min(
+              Math.round((orderSubtotal * coupon.discountValue) / 100),
+              coupon.maxDiscount ?? Infinity
+            )
+          : coupon.discountValue
+        : 0;
+      const orderTotal = Math.max(0, orderSubtotal - orderDiscount);
 
-    const newOrder: Order = {
-      id: `AUR-${String(Date.now()).slice(-6)}`,
-      placedAt: new Date().toISOString(),
-      status: "Confirmed",
-      items: currentCart,
-      subtotal: orderSubtotal,
-      discount: orderDiscount,
-      total: orderTotal,
-      promoCode: currentPromo,
-      shippingAddress,
-    };
+      const newOrder: Order = {
+        id: `AUR-${String(Date.now()).slice(-6)}`,
+        placedAt: new Date().toISOString(),
+        status: "Confirmed",
+        items: currentCart,
+        subtotal: orderSubtotal,
+        discount: orderDiscount,
+        total: orderTotal,
+        promoCode: currentPromo,
+        shippingAddress,
+      };
 
-    const prevOrders = readSnapshot<Order[]>(ORDERS_KEY, EMPTY_ORDERS);
-    writeStorage<Order[]>(ORDERS_KEY, [newOrder, ...prevOrders]);
-    writeStorage<CartItem[]>(CART_KEY, []);
-    writeStorage<string | null>(PROMO_KEY, null);
-    return newOrder;
-  }, []);
+      const prevOrders = readSnapshot<Order[]>(ORDERS_KEY, EMPTY_ORDERS);
+      writeStorage<Order[]>(ORDERS_KEY, [newOrder, ...prevOrders]);
+      writeStorage<CartItem[]>(CART_KEY, []);
+      writeStorage<string | null>(PROMO_KEY, null);
+      return newOrder;
+    },
+    [activeCoupons]
+  );
 
   const subtotal = useMemo(
     () => cart.reduce((sum, c) => sum + c.unitPrice * c.quantity, 0),
@@ -658,13 +791,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const discount = useMemo(() => {
     if (!promo) return 0;
-    const pct = PROMO_CODES[promo]?.percent ?? 0;
-    return Math.round((subtotal * pct) / 100);
-  }, [promo, subtotal]);
+    const coupon = activeCoupons.find(
+      (c) => c.code.toUpperCase() === promo.toUpperCase()
+    );
+    if (!coupon) return 0;
+    if (coupon.discountType === "percentage") {
+      const raw = Math.round((subtotal * coupon.discountValue) / 100);
+      return coupon.maxDiscount ? Math.min(raw, coupon.maxDiscount) : raw;
+    }
+    return coupon.discountValue;
+  }, [promo, subtotal, activeCoupons]);
 
   const total = Math.max(0, subtotal - discount);
   const cartCount = cart.reduce((sum, c) => sum + c.quantity, 0);
-  const promoLabel = promo ? PROMO_CODES[promo]?.label ?? "Applied coupon" : null;
+  const promoLabel = useMemo(() => {
+    if (!promo) return null;
+    const coupon = activeCoupons.find(
+      (c) => c.code.toUpperCase() === promo.toUpperCase()
+    );
+    return coupon?.description || coupon?.code || "Applied coupon";
+  }, [promo, activeCoupons]);
 
   const value: StoreState = {
     authUser,

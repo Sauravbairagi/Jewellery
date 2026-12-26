@@ -18,7 +18,7 @@ export default function ProductReviews({
   initialRating: number;
   initialCount: number;
 }) {
-  const { isAuthenticated, authUser } = useStore();
+  const { isAuthenticated, authUser, orders } = useStore();
   const [reviews, setReviews] = useState<ApiReview[]>([]);
   const [loading, setLoading] = useState(false);
   const [rating, setRating] = useState(5);
@@ -30,6 +30,21 @@ export default function ProductReviews({
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const canQueryBackend = isMongoId(productId);
+  const hasDeliveredPurchase = orders.some(
+    (o) =>
+      o.status === "Delivered" &&
+      o.items.some((item) => item.productId === productId)
+  );
+  const displayCount = reviews.length || initialCount;
+  const displayRating =
+    reviews.length > 0
+      ? Number(
+          (
+            reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) /
+            reviews.length
+          ).toFixed(1)
+        )
+      : initialRating;
 
   useEffect(() => {
     if (!canQueryBackend) return;
@@ -56,6 +71,10 @@ export default function ProductReviews({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!comment.trim()) return;
+    if (!editingId && !hasDeliveredPurchase) {
+      setError("Only verified buyers who have received this piece can post a review.");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -113,9 +132,9 @@ export default function ProductReviews({
         </div>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-lg text-[#B89758]">★</span>
-          <span className="font-semibold text-[#141414]">{initialRating}</span>
+          <span className="font-semibold text-[#141414]">{displayRating}</span>
           <span className="text-[#141414]/45">
-            ({reviews.length || initialCount} reviews)
+            ({displayCount} {displayCount === 1 ? "review" : "reviews"})
           </span>
         </div>
       </div>
@@ -142,6 +161,17 @@ export default function ProductReviews({
             <p className="mt-3 text-xs text-[#141414]/55">
               Live review submission activates automatically once backend products are synced.
             </p>
+          ) : !hasDeliveredPurchase && !editingId ? (
+            <div className="mt-4 rounded-xl border border-[#141414]/10 bg-[#FAF8F5] p-5 text-center">
+              <p className="text-xs leading-relaxed text-[#141414]/70">
+                Only verified buyers who have purchased and received this piece can submit a review.
+              </p>
+              <Link href="/profile?tab=orders" className="mt-3 inline-block">
+                <Button variant="outline" size="sm">
+                  View My Orders
+                </Button>
+              </Link>
+            </div>
           ) : (
             <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
               {error && (

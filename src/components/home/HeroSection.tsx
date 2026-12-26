@@ -23,6 +23,7 @@ interface HeroSlide {
   imageAlt: string;
 }
 
+/* Hardcoded fallback disabled — loaded strictly from backend CMS (GET /cms/storefront)
 const HERO_SLIDES: HeroSlide[] = [
   {
     id: "bridal-edit",
@@ -91,6 +92,7 @@ const HERO_SLIDES: HeroSlide[] = [
     imageAlt: "Complete royal 22K gold bridal jewellery set",
   },
 ];
+*/
 
 const AUTO_INTERVAL_MS = 4500;
 
@@ -98,20 +100,31 @@ export default function HeroSection() {
   const cms = useStorefrontCms();
   const slides = useMemo<HeroSlide[]>(() => {
     const items = cms?.["hero-banners"]?.filter((i) => i.isActive !== false && i.imageUrl);
-    if (!items || items.length === 0) return HERO_SLIDES;
+    if (!items || items.length === 0) return [];
     return items.map((item) => ({
       id: item._id,
       eyebrow: item.badge || item.subtitle || "Featured",
       titleLine1: item.title,
-      titleHighlight: (item.metadata?.highlight as string) || "",
+      titleHighlight:
+        (item.metadata?.highlightWord as string) ||
+        (item.metadata?.highlight as string) ||
+        item.subtitle ||
+        "",
       description: item.description || "",
       primaryCta: {
         label: item.ctaText || "Explore Collection",
-        href: item.linkUrl || "/collection/bridal-sets",
+        href: item.linkUrl || "#",
       },
       secondaryCta: {
-        label: (item.metadata?.secondaryCtaText as string) || "View All",
-        href: (item.metadata?.secondaryLinkUrl as string) || "/collection/necklaces",
+        label:
+          (item.metadata?.secondaryCtaLabel as string) ||
+          (item.metadata?.secondaryCtaText as string) ||
+          "View All",
+        href:
+          (item.metadata?.secondaryCtaLink as string) ||
+          (item.metadata?.secondaryLinkUrl as string) ||
+          item.linkUrl ||
+          "#",
       },
       image: item.imageUrl!,
       mobileImage: (item.metadata?.mobileImageUrl as string) || item.imageUrl!,
@@ -123,16 +136,17 @@ export default function HeroSection() {
   const [paused, setPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const count = slides.length;
+  const safeActive = count > 0 ? active % count : 0;
 
   const goTo = useCallback(
     (idx: number) => setActive(((idx % count) + count) % count),
     [count]
   );
-  const next = useCallback(() => goTo(active + 1), [active, goTo]);
-  const prev = useCallback(() => goTo(active - 1), [active, goTo]);
+  const next = useCallback(() => goTo(safeActive + 1), [safeActive, goTo]);
+  const prev = useCallback(() => goTo(safeActive - 1), [safeActive, goTo]);
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || count <= 1) return;
     const timer = setInterval(() => {
       setActive((curr) => (curr + 1) % count);
     }, AUTO_INTERVAL_MS);
@@ -155,6 +169,10 @@ export default function HeroSection() {
     setPaused(false);
   };
 
+  if (count === 0) {
+    return null;
+  }
+
   return (
     <section
       aria-label="Featured collections carousel"
@@ -173,7 +191,7 @@ export default function HeroSection() {
       {/* Full-width sliding track */}
       <div
         className="flex transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-        style={{ transform: `translateX(-${active * 100}%)` }}
+        style={{ transform: `translateX(-${safeActive * 100}%)` }}
       >
         {slides.map((slide, index) => (
           <div
@@ -187,6 +205,7 @@ export default function HeroSection() {
                   src={slide.mobileImage}
                   alt={slide.imageAlt}
                   fill
+                  unoptimized={slide.mobileImage.startsWith("data:")}
                   priority={index === 0}
                   decoding="async"
                   sizes="(max-width: 767px) 100vw, 1px"
@@ -237,6 +256,7 @@ export default function HeroSection() {
                 src={slide.image}
                 alt={slide.imageAlt}
                 fill
+                unoptimized={slide.image.startsWith("data:")}
                 priority={false}
                 loading={index === 0 ? "eager" : "lazy"}
                 decoding="async"

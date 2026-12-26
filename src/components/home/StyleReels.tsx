@@ -16,6 +16,7 @@ interface StyleReel {
   videoSrc?: string;
 }
 
+/* Hardcoded fallback disabled — loaded strictly from backend CMS (GET /cms/storefront)
 const REELS: StyleReel[] = [
   {
     id: "reel-1",
@@ -74,6 +75,7 @@ const REELS: StyleReel[] = [
     poster: "/images/products/tennis-bracelet-1.jpg",
   },
 ];
+*/
 
 function ReelCard({ reel }: { reel: StyleReel }) {
   const [hovered, setHovered] = useState(false);
@@ -124,15 +126,18 @@ function ReelCard({ reel }: { reel: StyleReel }) {
           />
         ) : (
           <div className="relative h-full w-full overflow-hidden">
-            <Image
-              src={reel.poster}
-              alt={reel.title}
-              fill
-              sizes="(max-width: 640px) 220px, 252px"
-              className={`object-cover ${
-                hovered ? "animate-[reelPan_6s_ease-in-out_infinite_alternate]" : "transition-transform duration-500"
-              }`}
-            />
+            {reel.poster ? (
+              <Image
+                src={reel.poster}
+                alt={reel.title}
+                fill
+                unoptimized={reel.poster.startsWith("data:")}
+                sizes="(max-width: 640px) 220px, 252px"
+                className={`object-cover ${
+                  hovered ? "animate-[reelPan_6s_ease-in-out_infinite_alternate]" : "transition-transform duration-500"
+                }`}
+              />
+            ) : null}
             {hovered && (
               <div className="pointer-events-none absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent animate-[reelShimmer_2.4s_ease-in-out_infinite]" />
             )}
@@ -184,13 +189,13 @@ export default function StyleReels() {
 
   const reels = useMemo<StyleReel[]>(() => {
     const remote = cms?.["style-stories"]?.filter((i) => i.isActive !== false);
-    if (!remote || remote.length === 0) return REELS;
+    if (!remote || remote.length === 0) return [];
     return remote.map((i) => ({
       id: i._id,
       hashtag: i.badge || i.subtitle || "#AureliaStyle",
       title: i.title,
       href: i.linkUrl || "/collection/necklaces",
-      poster: i.imageUrl || "/images/hero/bridal-hero.jpg",
+      poster: i.imageUrl || "",
       videoSrc: i.videoUrl || undefined,
     }));
   }, [cms]);
@@ -200,6 +205,10 @@ export default function StyleReels() {
     if (!el) return;
     el.scrollBy({ left: dir * 520, behavior: "smooth" });
   };
+
+  if (reels.length === 0) {
+    return null;
+  }
 
   return (
     <section className="container-luxury py-12 md:py-16" aria-label="Style stories">

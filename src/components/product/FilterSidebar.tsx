@@ -3,7 +3,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { categories } from "@/data/products";
+// import { categories } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
+import { useLiveCategories } from "@/lib/api/useLiveCategories";
 
 const METALS = ["Yellow Gold", "Rose Gold", "Platinum", "Sterling Silver"];
 const PURITIES = ["22K", "18K", "950", "925"];
@@ -33,6 +34,7 @@ export default function FilterSidebar({
   activeCategory?: string;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { categories } = useLiveCategories();
 
   const toggle = (key: "metals" | "purities" | "occasions", item: string) => {
     const list = value[key];

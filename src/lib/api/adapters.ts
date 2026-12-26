@@ -57,26 +57,73 @@ export function mapApiAddress(addr: ApiAddress): SavedAddress {
   };
 }
 
-export function mapApiCartItems(cart: ApiCart): CartItem[] {
+export function mapApiCartItems(
+  cart: ApiCart,
+  prevItems: CartItem[] = []
+): CartItem[] {
   if (!Array.isArray(cart?.items)) return [];
+  const prevByProduct = new Map<string, CartItem>();
+  for (const p of prevItems) {
+    if (p.productId) prevByProduct.set(p.productId, p);
+  }
+
   return cart.items.map((item) => {
     const prod = typeof item.product === "object" && item.product ? item.product : null;
-    const firstImg = prod?.images?.[0];
-    const imageUrl =
+    const productId =
+      item.productId || prod?._id || (typeof item.product === "string" ? item.product : "");
+    const variantId = item.variantId || productId;
+    const prevMatch = prevByProduct.get(productId);
+
+    const itemAny = item as unknown as {
+      images?: Array<string | { url?: string }>;
+      thumbnail?: string;
+      productImage?: string;
+      pricing?: { breakdown?: { metalCost?: number; stoneCost?: number } };
+    };
+    const firstProdImg = prod?.images?.[0];
+    const firstItemImg = itemAny.images?.[0];
+    const serverImg =
       item.image ||
-      (typeof firstImg === "string" ? firstImg : firstImg?.url) ||
-      "/images/products/kundan-choker-1.jpg";
-    const productId = item.productId || prod?._id || (typeof item.product === "string" ? item.product : "");
-    const variantId = item.variantId || item._id || item.id || productId;
+      itemAny.productImage ||
+      itemAny.thumbnail ||
+      (typeof firstProdImg === "string" ? firstProdImg : firstProdImg?.url) ||
+      (typeof firstItemImg === "string" ? firstItemImg : firstItemImg?.url) ||
+      "";
+    const prevRealImg =
+      prevMatch?.image && prevMatch.image !== "/images/products/kundan-choker-1.jpg"
+        ? prevMatch.image
+        : "";
+    const imageUrl = serverImg || prevRealImg || "";
+
+    // Keep base price (metal + stone) on Cart so Card/Product/Cart all show base price
+    // and Checkout adds Making Charges + 3% GST transparently.
+    const serverBasePrice =
+      itemAny.pricing?.breakdown?.metalCost !== undefined
+        ? Math.round(
+            (itemAny.pricing.breakdown.metalCost ?? 0) +
+              (itemAny.pricing.breakdown.stoneCost ?? 0)
+          )
+        : 0;
+    const unitPrice =
+      serverBasePrice > 0
+        ? serverBasePrice
+        : prevMatch && prevMatch.unitPrice > 0
+        ? prevMatch.unitPrice
+        : item.unitPrice ?? item.price ?? 0;
+
     return {
       productId,
-      productSlug: item.slug || prod?.slug || "",
+      productSlug: item.slug || prod?.slug || prevMatch?.productSlug || "",
       variantId: String(variantId),
       apiItemId: item._id || item.id,
-      name: item.name || prod?.name || "Aurelia Piece",
-      variantLabel: item.variantLabel || (prod ? `${prod.purity} ${apiMetalToUi(prod.metal)}` : ""),
+      name: item.name || prod?.name || prevMatch?.name || "Aurelia Piece",
+      variantLabel:
+        item.variantLabel ||
+        (prod ? `${prod.purity} ${apiMetalToUi(prod.metal)}` : "") ||
+        prevMatch?.variantLabel ||
+        "",
       image: imageUrl,
-      unitPrice: item.unitPrice ?? item.price ?? 0,
+      unitPrice,
       quantity: item.quantity,
     };
   });
@@ -114,33 +161,49 @@ export function mapApiOrder(order: ApiOrder): Order {
       ? `${addr.fullName}, ${addr.line1}, ${addr.city}, ${addr.state} – ${addr.postalCode}`
       : "Confirmed shipping address";
 
+  const items = (order.items || []).map((item, idx) => {
+    const prod = typeof item.product === "object" && item.product ? item.product : null;
+    const img =
+      item.image ||
+      (typeof prod?.images?.[0] === "string"
+        ? prod.images[0]
+        : (prod?.images?.[0] as { url?: string } | undefined)?.url) ||
+      "";
+    const unitPrice = item.unitPrice ?? item.price ?? 0;
+    return {
+      productId: item.productId || prod?._id || `item-${idx}`,
+      productSlug: item.slug || prod?.slug || "",
+      variantId: item.variantId || `${order._id}-${idx}`,
+      name: item.name || prod?.name || "Aurelia Jewellery",
+      variantLabel: item.variantLabel || "",
+      image: img,
+      unitPrice,
+      quantity: item.quantity,
+    };
+  });
+
+  const computedItemsSubtotal = items.reduce(
+    (sum, i) => sum + i.unitPrice * i.quantity,
+    0
+  );
+  const pricingObj = (order as unknown as { pricing?: { subtotal?: number; total?: number; discount?: number } }).pricing;
+  const subtotal = order.subtotal ?? pricingObj?.subtotal ?? computedItemsSubtotal;
+  const discount = order.discount ?? pricingObj?.discount ?? 0;
+  const total =
+    order.grandTotal ??
+    order.total ??
+    pricingObj?.total ??
+    Math.max(0, subtotal - discount + (order.gst ?? 0) + (order.shippingFee ?? 0));
+
   return {
     id: order.orderNumber || order._id,
     apiId: order._id,
     placedAt: order.createdAt || new Date().toISOString(),
     status: normalizeOrderStatus(order.status),
-    items: (order.items || []).map((item, idx) => {
-      const prod = typeof item.product === "object" && item.product ? item.product : null;
-      const img =
-        item.image ||
-        (typeof prod?.images?.[0] === "string"
-          ? prod.images[0]
-          : (prod?.images?.[0] as { url?: string } | undefined)?.url) ||
-        "/images/products/kundan-choker-1.jpg";
-      return {
-        productId: item.productId || prod?._id || `item-${idx}`,
-        productSlug: item.slug || prod?.slug || "",
-        variantId: item.variantId || `${order._id}-${idx}`,
-        name: item.name || prod?.name || "Aurelia Jewellery",
-        variantLabel: item.variantLabel || "",
-        image: img,
-        unitPrice: item.unitPrice ?? item.price ?? 0,
-        quantity: item.quantity,
-      };
-    }),
-    subtotal: order.subtotal ?? 0,
-    discount: order.discount ?? 0,
-    total: order.grandTotal ?? order.total ?? 0,
+    items,
+    subtotal,
+    discount,
+    total,
     promoCode: order.couponCode ?? null,
     shippingAddress: formattedAddr,
     trackingNumber: order.tracking?.trackingNumber,
@@ -153,7 +216,7 @@ export function mapApiCategory(cat: ApiCategory): CategoryInfo {
   const imageUrl =
     typeof cat.image === "string"
       ? cat.image
-      : cat.image?.url || "/images/categories/necklaces.jpg";
+      : cat.image?.url || ""; // No hardcoded image fallback — loaded strictly from backend
   return {
     slug: cat.slug as CategorySlug,
     label: cat.name,
@@ -169,7 +232,6 @@ export function mapApiProduct(p: ApiProduct): Product {
   const images = (p.images || [])
     .map((img) => (typeof img === "string" ? img : img?.url || ""))
     .filter(Boolean);
-  const fallbackImages = images.length > 0 ? images : ["/images/products/kundan-choker-1.jpg"];
 
   const mappedVariants =
     Array.isArray(p.variants) && p.variants.length > 0
@@ -204,6 +266,16 @@ export function mapApiProduct(p: ApiProduct): Product {
     .map((s) => (typeof s === "string" ? s : s?.name || ""))
     .filter(Boolean);
 
+  const hallmarkLabel =
+    p.bisHallmark ||
+    (typeof p.hallmark === "string"
+      ? p.hallmark
+      : p.hallmark?.huid?.trim()
+      ? `HUID: ${p.hallmark.huid.trim()}`
+      : p.hallmark?.isBisHallmarked || p.isBisHallmarked
+      ? "BIS 916 Hallmarked"
+      : "Certified Aurelia Craft");
+
   return {
     id: p._id,
     slug: p.slug,
@@ -212,15 +284,15 @@ export function mapApiProduct(p: ApiProduct): Product {
     description: p.description || "",
     category: categorySlug,
     categoryLabel,
-    images: fallbackImages,
+    images,
     basePrice,
     compareAtPrice: p.compareAtPrice,
     variants: mappedVariants,
-    bisHallmark: p.bisHallmark || p.hallmark || "BIS 916 Hallmarked",
+    bisHallmark: hallmarkLabel,
     certifiedDiamonds: Boolean(gemstones.some((g) => g.toLowerCase().includes("diamond"))),
     gemstones: gemstones.length > 0 ? gemstones : undefined,
     occasion: p.occasion,
-    rating: p.rating ?? 4.8,
+    rating: p.rating ?? 0,
     reviewCount: p.reviewCount ?? 0,
     isBestSeller: p.isBestSeller,
     isBridal: p.isBridal,

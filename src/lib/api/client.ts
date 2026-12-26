@@ -1,9 +1,17 @@
 // src/lib/api/client.ts
 import type { ApiErrorPayload, ApiFieldError, ApiResponse } from "@/lib/api/types";
 
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000/api/v1"
+const RAW_API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  "https://aurelia-jewellery-backend.onrender.com/api/v1"
 ).replace(/\/+$/, "");
+
+// Use same-origin Next.js rewrite proxy in the browser so CORS never blocks localhost:3001
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_USE_DIRECT_API === "true" ||
+  typeof window === "undefined"
+    ? RAW_API_BASE_URL
+    : "/api/v1";
 
 const TOKEN_STORAGE_KEY = "aurelia.auth.token.v1";
 
@@ -57,7 +65,11 @@ function buildUrl(
   query?: Record<string, string | number | boolean | undefined | null>
 ): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${normalizedPath}`);
+  const full = `${API_BASE_URL}${normalizedPath}`;
+  const url =
+    full.startsWith("http://") || full.startsWith("https://")
+      ? new URL(full)
+      : new URL(full, window.location.origin);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== null && v !== "") {

@@ -3,11 +3,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { products } from "@/data/products";
+import { useEffect, useRef, useState } from "react";
+// import { products } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
 import { formatINR } from "@/lib/formatters";
 import { productsApi } from "@/lib/api/services";
 import { mapApiProduct } from "@/lib/api/adapters";
+import { estimateBasePriceFromRates, useLiveRates } from "@/lib/api/useLiveRates";
 import type { Product } from "@/types/jewellery";
 
 interface NavbarSearchProps {
@@ -25,7 +26,9 @@ export default function NavbarSearch({
 }: NavbarSearchProps) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [remoteResults, setRemoteResults] = useState<Product[] | null>(null);
+  const [remoteResults, setRemoteResults] = useState<Product[]>([]);
+  const [searching, setSearching] = useState(false);
+  const liveRates = useLiveRates();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -39,25 +42,31 @@ export default function NavbarSearch({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, []);
 
-  // Debounced live backend search (GET /products?q=...) with silent local fallback
+  // Debounced live backend search (GET /products?q=...)
   useEffect(() => {
     const term = query.trim();
     if (term.length < 2) {
-      Promise.resolve().then(() => setRemoteResults(null));
+      Promise.resolve().then(() => {
+        setRemoteResults([]);
+        setSearching(false);
+      });
       return;
     }
 
     let active = true;
     const timer = setTimeout(() => {
+      setSearching(true);
       productsApi
         .list({ q: term, limit: 6 })
         .then((res) => {
           if (!active) return;
-          const mapped = (res.products || []).map(mapApiProduct);
-          setRemoteResults(mapped.length > 0 ? mapped : null);
+          setRemoteResults((res.products || []).map(mapApiProduct));
         })
         .catch(() => {
-          if (active) setRemoteResults(null);
+          if (active) setRemoteResults([]);
+        })
+        .finally(() => {
+          if (active) setSearching(false);
         });
     }, 250);
 
@@ -67,26 +76,7 @@ export default function NavbarSearch({
     };
   }, [query]);
 
-  const localResults = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return [];
-    return products
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(term) ||
-          p.categoryLabel.toLowerCase().includes(term) ||
-          p.subtitle.toLowerCase().includes(term) ||
-          p.gemstones?.some((g) => g.toLowerCase().includes(term)) ||
-          p.variants.some(
-            (v) =>
-              v.metal.toLowerCase().includes(term) ||
-              v.purity.toLowerCase().includes(term)
-          )
-      )
-      .slice(0, 6);
-  }, [query]);
-
-  const results = remoteResults ?? localResults;
+  const results = remoteResults;
   const showDropdown = open && query.trim().length > 0;
 
   return (
@@ -130,7 +120,7 @@ export default function NavbarSearch({
             aria-label="Clear search"
             onClick={() => {
               setQuery("");
-              setRemoteResults(null);
+              setRemoteResults([]);
               inputRef.current?.focus();
             }}
             className="shrink-0 text-[#141414]/40 transition-colors hover:text-[#141414]"
@@ -150,47 +140,61 @@ export default function NavbarSearch({
               : "top-full mt-2.5"
           }`}
         >
-          {results.length === 0 ? (
+          {query.trim().length < 2 ? (
+            <p className="px-4 py-5 text-center text-xs text-[#141414]/50">
+              Type at least 2 characters to search…
+            </p>
+          ) : searching ? (
+            <p className="px-4 py-5 text-center text-xs text-[#141414]/50">
+              Searching…
+            </p>
+          ) : results.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs text-[#141414]/50">
               No pieces found for “{query.trim()}”.
             </p>
           ) : (
             <ul className="max-h-96 divide-y divide-[#141414]/6 overflow-y-auto">
-              {results.map((p) => (
-                <li key={p.id}>
-                  <Link
-                    href={`/product/${p.slug}`}
-                    onClick={() => {
-                      setOpen(false);
-                      setQuery("");
-                      setRemoteResults(null);
-                      onNavigate?.();
-                    }}
-                    className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[#FAF8F5]"
-                  >
-                    <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#efe9df]">
-                      <Image
-                        src={p.images[0]}
-                        alt={p.name}
-                        fill
-                        sizes="48px"
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-[#141414]">
-                        {p.name}
-                      </p>
-                      <p className="truncate text-[11px] text-[#141414]/50">
-                        {p.categoryLabel} · {p.subtitle}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-semibold text-[#B89758]">
-                      {formatINR(p.basePrice)}
-                    </span>
-                  </Link>
-                </li>
-              ))}
+              {results.map((p) => {
+                const price = estimateBasePriceFromRates(p, liveRates);
+                return (
+                  <li key={p.id}>
+                    <Link
+                      href={`/product/${p.slug}`}
+                      onClick={() => {
+                        setOpen(false);
+                        setQuery("");
+                        setRemoteResults([]);
+                        onNavigate?.();
+                      }}
+                      className="flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[#FAF8F5]"
+                    >
+                      <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#efe9df]">
+                        {p.images[0] ? (
+                          <Image
+                            src={p.images[0]}
+                            alt={p.name}
+                            fill
+                            unoptimized={p.images[0].startsWith("data:")}
+                            sizes="48px"
+                            className="object-cover"
+                          />
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[#141414]">
+                          {p.name}
+                        </p>
+                        <p className="truncate text-[11px] text-[#141414]/50">
+                          {p.categoryLabel} · {p.subtitle}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-[#B89758]">
+                        {price > 0 ? formatINR(price) : "—"}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

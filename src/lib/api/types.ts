@@ -44,7 +44,10 @@ export interface ApiUser {
   email: string;
   phone?: string;
   ringSize?: string;
-  occasionDate?: string;
+  occasionDate?:
+    | string
+    | { birthday?: string | null; anniversary?: string | null }
+    | null;
   role?: "customer" | "admin";
   isActive?: boolean;
   createdAt?: string;
@@ -130,7 +133,14 @@ export interface ApiProduct {
     value: number;
   };
   stones?: Array<{ name?: string; weight?: number } | string>;
-  hallmark?: string;
+  hallmark?:
+    | string
+    | {
+        isBisHallmarked?: boolean;
+        huid?: string;
+        bisLicenseNumber?: string;
+        assayCenter?: string;
+      };
   images?: Array<string | { url?: string }>;
   variants?: ApiProductVariant[];
   stock?: number;
@@ -174,20 +184,50 @@ export interface ApiRateHistory {
 }
 
 export interface ApiPricingBreakup {
+  currency?: string;
+  quantity?: number;
+  ratePerGram?: number;
+  netWeightGrams?: number;
   metalValue?: number;
-  makingCharges?: number;
+  makingCharges?: number | { type?: string; rateOrValue?: number; amount?: number };
   stoneValue?: number;
   subtotal?: number;
   discount?: number;
   taxableValue?: number;
-  gst?: number;
+  gst?:
+    | number
+    | {
+        type?: string;
+        ratePercent?: number;
+        cgst?: number;
+        sgst?: number;
+        igst?: number;
+        totalGst?: number;
+      };
   cgst?: number;
   sgst?: number;
   igst?: number;
   shippingFee?: number;
   total?: number;
   finalPrice?: number;
-  netWeightGrams?: number;
+  breakdown?: {
+    metalCost?: number;
+    stoneCost?: number;
+    makingCharges?: { type?: string; rateOrValue?: number; amount?: number } | number;
+    unitSubtotal?: number;
+    subtotal?: number;
+    discount?: number;
+    taxableAmount?: number;
+    gst?: {
+      type?: string;
+      ratePercent?: number;
+      cgst?: number;
+      sgst?: number;
+      igst?: number;
+      totalGst?: number;
+    };
+    shipping?: number;
+  };
 }
 
 export interface ApiPricingResponse {

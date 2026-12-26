@@ -11,11 +11,13 @@ import PuritySelector from "@/components/product/PuritySelector";
 import PriceBreakupAccordion from "@/components/product/PriceBreakup";
 import ProductCard from "@/components/product/ProductCard";
 import ProductReviews from "@/components/product/ProductReviews";
-import { computePriceBreakup, getProductsByCategory } from "@/data/products";
+import { computePriceBreakup } from "@/data/products";
+// import { getProductsByCategory } from "@/data/products"; // Hardcoded related products disabled — loaded strictly from backend
 import { pricingApi, productsApi, shippingApi } from "@/lib/api/services";
+import { parseApiPricingBreakup } from "@/lib/api/useLiveRates";
 import { mapApiProduct } from "@/lib/api/adapters";
 import { formatINR, variantLabel } from "@/lib/formatters";
-import { isMongoId, useStore } from "@/lib/store";
+import { isMongoId, realVariantId, useStore } from "@/lib/store";
 import type { ApiShippingCheck } from "@/lib/api/types";
 import type { PriceBreakup, Product } from "@/types/jewellery";
 
@@ -35,15 +37,8 @@ export default function ProductDetailClient({ product }: { product: Product }) {
   const [pinResult, setPinResult] = useState<ApiShippingCheck | null>(null);
   const [pinMsg, setPinMsg] = useState("");
 
-  // Related products (GET /products/:slug/related with local fallback)
-  const fallbackRelated = useMemo(
-    () =>
-      getProductsByCategory(product.category)
-        .filter((p) => p.id !== product.id)
-        .slice(0, 4),
-    [product.category, product.id]
-  );
-  const [related, setRelated] = useState<Product[]>(fallbackRelated);
+  // Related products (strictly live GET /products/:slug/related)
+  const [related, setRelated] = useState<Product[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -52,10 +47,10 @@ export default function ProductDetailClient({ product }: { product: Product }) {
       .then((res) => {
         if (!active) return;
         const mapped = (res.products || []).map(mapApiProduct);
-        if (mapped.length > 0) setRelated(mapped.slice(0, 4));
+        setRelated(mapped.slice(0, 4));
       })
       .catch(() => {
-        // Keep local category-matched related products
+        if (active) setRelated([]);
       });
     return () => {
       active = false;
@@ -94,25 +89,13 @@ export default function ProductDetailClient({ product }: { product: Product }) {
     pricingApi
       .getBreakup({
         productId: product.id,
-        variantId: isMongoId(variant.id) ? variant.id : undefined,
+        variantId: realVariantId(variant.id, product.id),
         quantity: 1,
         gstType: "cgst_sgst",
       })
       .then(({ pricing }) => {
         if (!active || !pricing) return;
-        setServerBreakup({
-          metalValue: Math.round(pricing.metalValue ?? localBreakup.metalValue),
-          makingCharges: Math.round(pricing.makingCharges ?? localBreakup.makingCharges),
-          gst: Math.round(
-            pricing.gst ??
-              ((pricing.cgst ?? 0) + (pricing.sgst ?? 0) + (pricing.igst ?? 0) ||
-                localBreakup.gst)
-          ),
-          finalPrice: Math.round(
-            pricing.finalPrice ?? pricing.total ?? localBreakup.finalPrice
-          ),
-          netWeightGrams: pricing.netWeightGrams ?? localBreakup.netWeightGrams,
-        });
+        setServerBreakup(parseApiPricingBreakup(pricing, localBreakup));
       })
       .catch(() => {
         if (active) setServerBreakup(null);
@@ -169,10 +152,14 @@ export default function ProductDetailClient({ product }: { product: Product }) {
             {product.description}
           </p>
 
-          {/* Price */}
+          {/* Price: show base price on product page; making charges & GST added at checkout */}
           <div className="mt-6 flex items-baseline gap-3">
             <span className="heading-serif text-3xl font-semibold text-[#141414]">
-              {formatINR(breakup.finalPrice)}
+              {formatINR(
+                product.basePrice > 0 && isMongoId(product.id)
+                  ? product.basePrice
+                  : breakup.metalValue
+              )}
             </span>
             {product.compareAtPrice && (
               <span className="text-sm text-[#141414]/40 line-through">
@@ -180,8 +167,8 @@ export default function ProductDetailClient({ product }: { product: Product }) {
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-[#141414]/45">
-            Inclusive of all taxes · 3% GST shown in breakup
+          <p className="mt-1 text-xs text-[#141414]/50">
+            Base price · +{formatINR(breakup.makingCharges)} making charges &amp; 3% GST added at checkout
           </p>
 
           {/* Purity selector */}
@@ -204,7 +191,10 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 name: product.name,
                 variantLabel: label,
                 image: product.images[0],
-                unitPrice: breakup.finalPrice,
+                unitPrice:
+                  product.basePrice > 0 && isMongoId(product.id)
+                    ? product.basePrice
+                    : breakup.metalValue,
               }}
             />
             <Button

@@ -4,6 +4,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
+const DEFAULT_TRUST_ICON = "M12 2 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4Z";
+
+/* Hardcoded fallback disabled — loaded strictly from backend CMS (GET /cms/storefront)
 const BADGES = [
   {
     title: "BIS 916 Hallmarked",
@@ -36,6 +39,7 @@ const BADGES = [
     icon: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2",
   },
 ];
+*/
 
 const SLIDE_INTERVAL_MS = 3200;
 
@@ -43,11 +47,11 @@ export default function TrustBadges() {
   const cms = useStorefrontCms();
   const badges = useMemo(() => {
     const remote = cms?.["trust-cards"]?.filter((i) => i.isActive !== false && i.title);
-    if (!remote || remote.length === 0) return BADGES;
-    return remote.map((i, idx) => ({
+    if (!remote || remote.length === 0) return [];
+    return remote.map((i) => ({
       title: i.title,
       desc: i.description || i.subtitle || "",
-      icon: i.icon || BADGES[idx % BADGES.length].icon,
+      icon: i.icon || DEFAULT_TRUST_ICON,
     }));
   }, [cms]);
 
@@ -57,13 +61,13 @@ export default function TrustBadges() {
   const count = badges.length;
 
   useEffect(() => {
-    if (paused) return;
+    if (paused || count <= 1) return;
     const timer = setInterval(() => {
       setAnimate(true);
       setIndex((curr) => curr + 1);
     }, SLIDE_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [paused]);
+  }, [paused, count]);
 
   const handleTransitionEnd = () => {
     if (index >= count) {
@@ -71,6 +75,10 @@ export default function TrustBadges() {
       setIndex(0);
     }
   };
+
+  if (count === 0) {
+    return null;
+  }
 
   const items = [...badges, ...badges];
 

@@ -1,7 +1,8 @@
 // src/components/layout/Footer.tsx
 import Link from "next/link";
 import FooterSocialLinks from "@/components/layout/FooterSocialLinks";
-import { categories } from "@/data/products";
+import FooterCollections from "@/components/layout/FooterCollections";
+// import { categories } from "@/data/products"; // Hardcoded fallback disabled — loaded from backend
 
 export default function Footer() {
   return (
@@ -22,15 +23,7 @@ export default function Footer() {
             <h4 className="text-xs font-semibold uppercase tracking-[0.18em] text-[#B89758]">
               Collections
             </h4>
-            <ul className="mt-4 space-y-2.5 text-sm text-[#FAF8F5]/80">
-              {categories.map((c) => (
-                <li key={c.slug}>
-                  <Link href={`/collection/${c.slug}`} className="hover:text-[#B89758]">
-                    {c.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <FooterCollections />
           </div>
 
           <div className="space-y-8 md:contents">

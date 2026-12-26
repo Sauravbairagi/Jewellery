@@ -51,7 +51,7 @@ export default function CartPage() {
     if (!code.trim()) return;
     const ok = await applyPromo(code);
     if (!ok) {
-      setError("Invalid code. Try FESTIVE10 or WEDDING15.");
+      setError("Invalid or expired coupon code.");
     } else {
       setError("");
       setCode("");
@@ -118,7 +118,7 @@ export default function CartPage() {
             Explore BIS 916 hallmarked gold, certified diamonds and bridal ensembles curated for you.
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
-            <Link href="/collection/bridal-sets">
+            <Link href="/collection/bridal">
               <Button variant="primary" size="md">Explore Bridal Sets</Button>
             </Link>
             <Link href="/wishlist">
@@ -139,13 +139,16 @@ export default function CartPage() {
                   href={`/product/${item.productSlug}`}
                   className="relative h-36 w-full shrink-0 overflow-hidden rounded-xl bg-[#efe9df] sm:h-32 sm:w-28"
                 >
-                  <Image
-                    src={item.image}
-                    alt={item.name}
-                    fill
-                    sizes="(max-width: 640px) 100vw, 112px"
-                    className="object-cover"
-                  />
+                  {item.image ? (
+                    <Image
+                      src={item.image}
+                      alt={item.name}
+                      fill
+                      unoptimized={item.image.startsWith("data:")}
+                      sizes="(max-width: 640px) 100vw, 112px"
+                      className="object-cover"
+                    />
+                  ) : null}
                 </Link>
 
                 <div className="flex flex-1 flex-col justify-between">
@@ -273,7 +276,7 @@ export default function CartPage() {
                       <input
                         value={code}
                         onChange={(e) => setCode(e.target.value.toUpperCase())}
-                        placeholder="FESTIVE10"
+                        placeholder="Enter coupon code"
                         className="h-10 flex-1 rounded-full border border-[#141414]/15 bg-white px-4 text-sm outline-none focus:border-[#B89758]"
                       />
                       <Button size="sm" variant="gold" onClick={onApply}>
@@ -281,7 +284,7 @@ export default function CartPage() {
                       </Button>
                     </div>
                     {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
-                    {activeCoupons.length > 0 ? (
+                    {activeCoupons.length > 0 && (
                       <div className="mt-2.5 flex flex-wrap gap-1.5">
                         {activeCoupons.slice(0, 4).map((c) => (
                           <button
@@ -294,11 +297,6 @@ export default function CartPage() {
                           </button>
                         ))}
                       </div>
-                    ) : (
-                      <p className="mt-2 text-[11px] text-[#141414]/45">
-                        Try <span className="font-medium">FESTIVE10</span> or{" "}
-                        <span className="font-medium">WEDDING15</span>
-                      </p>
                     )}
                   </>
                 )}
@@ -307,7 +305,7 @@ export default function CartPage() {
               {/* Totals */}
               <dl className="space-y-2.5 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-[#141414]/60">Subtotal ({cartCount} items)</dt>
+                  <dt className="text-[#141414]/60">Base Price ({cartCount} items)</dt>
                   <dd className="font-medium text-[#141414]">{formatINR(subtotal)}</dd>
                 </div>
                 {discount > 0 && (
@@ -321,13 +319,13 @@ export default function CartPage() {
                   <dd className="font-medium text-emerald-700">Complimentary</dd>
                 </div>
                 <div className="flex justify-between border-t border-[#141414]/10 pt-3 text-base font-semibold">
-                  <dt>Total</dt>
+                  <dt>Base Total</dt>
                   <dd className="heading-serif text-2xl font-semibold text-[#141414]">
                     {formatINR(total)}
                   </dd>
                 </div>
                 <p className="text-[11px] text-[#141414]/45">
-                  Inclusive of 3% GST and all applicable taxes.
+                  Making charges &amp; 3% GST are added on the checkout page.
                 </p>
               </dl>
 

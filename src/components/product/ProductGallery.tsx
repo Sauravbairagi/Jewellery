@@ -17,14 +17,21 @@ export default function ProductGallery({
     <div className="flex flex-col gap-4 sm:flex-row-reverse">
       {/* Main */}
       <div className="relative aspect-square flex-1 overflow-hidden rounded-2xl bg-[#efe9df] img-zoom">
-        <Image
-          src={images[active]}
-          alt={alt}
-          fill
-          priority
-          sizes="(max-width: 768px) 100vw, 55vw"
-          className="object-cover"
-        />
+        {images[active] ? (
+          <Image
+            src={images[active]}
+            alt={alt}
+            fill
+            unoptimized={images[active].startsWith("data:")}
+            priority
+            sizes="(max-width: 768px) 100vw, 55vw"
+            className="object-cover"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-xs uppercase tracking-wider text-[#141414]/35">
+            No image uploaded
+          </div>
+        )}
       </div>
 
       {/* Thumbs */}
@@ -38,7 +45,14 @@ export default function ProductGallery({
               i === active ? "border-[#B89758]" : "border-transparent opacity-70 hover:opacity-100"
             }`}
           >
-            <Image src={img} alt={`${alt} thumbnail ${i + 1}`} fill sizes="64px" className="object-cover" />
+            <Image
+              src={img}
+              alt={`${alt} thumbnail ${i + 1}`}
+              fill
+              unoptimized={img.startsWith("data:")}
+              sizes="64px"
+              className="object-cover"
+            />
           </button>
         ))}
       </div>

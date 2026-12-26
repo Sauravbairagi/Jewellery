@@ -14,19 +14,27 @@ import {
   SupportTicketModal,
   TrackingModal,
 } from "@/components/profile/ProfileModals";
-import { products } from "@/data/products";
+import EnquiriesSection from "@/components/profile/EnquiriesSection";
+// import { products } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
 import { formatINR } from "@/lib/formatters";
 import { isMongoId, useStore } from "@/lib/store";
-import { appointmentsApi, ordersApi, supportApi } from "@/lib/api/services";
+import {
+  appointmentsApi,
+  ordersApi,
+  productsApi,
+  supportApi,
+} from "@/lib/api/services";
+import { mapApiProduct } from "@/lib/api/adapters";
 import { ApiError } from "@/lib/api/client";
 import type { ApiAppointment, ApiSupportTicket } from "@/lib/api/types";
-import type { Order, SavedAddress, UserProfile } from "@/types/jewellery";
+import type { Order, Product, SavedAddress, UserProfile } from "@/types/jewellery";
 
 type TabId =
   | "details"
   | "addresses"
   | "orders"
   | "appointments"
+  | "enquiries"
   | "support"
   | "wishlist"
   | "concierge";
@@ -36,6 +44,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "addresses", label: "Addresses" },
   { id: "orders", label: "Orders" },
   { id: "appointments", label: "Appointments" },
+  { id: "enquiries", label: "Enquiries" },
   { id: "support", label: "Support" },
   { id: "wishlist", label: "Wishlist" },
   { id: "concierge", label: "Assurance & Concierge" },
@@ -139,7 +148,39 @@ function ProfileContent() {
     }
   }, [isAuthenticated, tab]);
 
-  const savedProducts = products.filter((p) => wishlist.includes(p.id));
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    if (tab !== "wishlist" && tab !== "orders") return;
+    let active = true;
+    productsApi
+      .list({ limit: 50 })
+      .then((res) => {
+        if (active) setCatalogProducts((res.products || []).map(mapApiProduct));
+      })
+      .catch(() => {
+        if (active) setCatalogProducts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
+
+  const resolveOrderItem = (item: Order["items"][number]) => {
+    if (item.image) return { image: item.image, slug: item.productSlug };
+    const matched = catalogProducts.find(
+      (p) =>
+        p.id === item.productId ||
+        (item.productSlug && p.slug === item.productSlug) ||
+        p.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+    );
+    return {
+      image: matched?.images[0] || "",
+      slug: item.productSlug || matched?.slug || "",
+    };
+  };
+
+  const savedProducts = catalogProducts.filter((p) => wishlist.includes(p.id));
   const displayName = authUser?.name || profile.fullName.trim() || "Aurelia Guest";
   const initials = displayName
     .split(" ")
@@ -550,7 +591,12 @@ function ProfileContent() {
                   </label>
                   <input
                     type="date"
-                    value={draft.occasionDate}
+                    value={
+                      typeof draft.occasionDate === "string" &&
+                      /^\d{4}-\d{2}-\d{2}/.test(draft.occasionDate)
+                        ? draft.occasionDate.slice(0, 10)
+                        : ""
+                    }
                     onChange={(e) => setDraft({ ...draft, occasionDate: e.target.value })}
                     className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   />
@@ -833,39 +879,47 @@ function ProfileContent() {
                     </div>
                   </div>
                   <ul className="mt-4 space-y-3">
-                    {order.items.map((item) => (
-                      <li key={item.variantId} className="flex items-center gap-3">
-                        <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#efe9df]">
-                          <Image
-                            src={item.image}
-                            alt={item.name}
-                            fill
-                            sizes="56px"
-                            className="object-cover"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <Link
-                            href={`/product/${item.productSlug}`}
-                            className="text-sm font-medium text-[#141414] hover:text-[#B89758]"
-                          >
-                            {item.name}
-                          </Link>
-                          <p className="text-xs text-[#141414]/55">
-                            {item.variantLabel} · Qty {item.quantity}
-                          </p>
-                        </div>
-                        <span className="text-sm font-medium">
-                          {formatINR(item.unitPrice * item.quantity)}
-                        </span>
-                      </li>
-                    ))}
+                    {order.items.map((item) => {
+                      const resolved = resolveOrderItem(item);
+                      return (
+                        <li key={item.variantId} className="flex items-center gap-3">
+                          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#efe9df]">
+                            {resolved.image ? (
+                              <Image
+                                src={resolved.image}
+                                alt={item.name}
+                                fill
+                                unoptimized={resolved.image.startsWith("data:")}
+                                sizes="56px"
+                                className="object-cover"
+                              />
+                            ) : null}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <Link
+                              href={
+                                resolved.slug ? `/product/${resolved.slug}` : "/profile?tab=orders"
+                              }
+                              className="text-sm font-medium text-[#141414] hover:text-[#B89758]"
+                            >
+                              {item.name}
+                            </Link>
+                            <p className="text-xs text-[#141414]/55">
+                              {item.variantLabel} · Qty {item.quantity}
+                            </p>
+                          </div>
+                          <span className="text-sm font-medium">
+                            {formatINR(item.unitPrice * item.quantity)}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                   <p className="mt-4 border-t border-[#141414]/8 pt-3 text-xs text-[#141414]/50">
                     Shipping to: {order.shippingAddress}
                   </p>
 
-                  {order.trackingUrl && (
+                  {order.status !== "Cancelled" && order.trackingUrl && (
                     <a
                       href={order.trackingUrl}
                       target="_blank"
@@ -877,13 +931,15 @@ function ProfileContent() {
                   )}
 
                   <div className="mt-3 flex flex-wrap gap-2 border-t border-[#141414]/8 pt-3">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void openOrderTracking(order)}
-                    >
-                      Track
-                    </Button>
+                    {order.status !== "Cancelled" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void openOrderTracking(order)}
+                      >
+                        Track
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
@@ -893,7 +949,7 @@ function ProfileContent() {
                     </Button>
                     {isAuthenticated && order.apiId && isMongoId(order.apiId) && (
                       <>
-                        {order.status !== "Cancelled" && (
+                        {order.status !== "Cancelled" && order.status !== "Delivered" && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -905,26 +961,30 @@ function ProfileContent() {
                             Cancel
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setReasonText("");
-                            setReasonModal({ order, mode: "return" });
-                          }}
-                        >
-                          Request Return
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setReasonText("");
-                            setReasonModal({ order, mode: "exchange" });
-                          }}
-                        >
-                          Request Exchange
-                        </Button>
+                        {order.status === "Delivered" && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setReasonText("");
+                                setReasonModal({ order, mode: "return" });
+                              }}
+                            >
+                              Request Return
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setReasonText("");
+                                setReasonModal({ order, mode: "exchange" });
+                              }}
+                            >
+                              Request Exchange
+                            </Button>
+                          </>
+                        )}
                       </>
                     )}
                   </div>
@@ -1030,6 +1090,11 @@ function ProfileContent() {
               </>
             )}
           </section>
+        )}
+
+        {/* Enquiries */}
+        {tab === "enquiries" && (
+          <EnquiriesSection authUser={authUser} profile={profile} />
         )}
 
         {/* Support Tickets */}

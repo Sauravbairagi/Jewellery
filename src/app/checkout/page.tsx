@@ -3,15 +3,24 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import { checkoutApi, couponsApi, paymentsApi, shippingApi } from "@/lib/api/services";
+// import { computePriceBreakup, products as catalogProducts } from "@/data/products"; // Hardcoded fallback disabled — pricing comes from backend
+import {
+  cartApi,
+  checkoutApi,
+  couponsApi,
+  paymentsApi,
+  pricingApi,
+  shippingApi,
+} from "@/lib/api/services";
+import { parseApiPricingBreakup } from "@/lib/api/useLiveRates";
 import { ApiError } from "@/lib/api/client";
-import { isMongoId, useStore } from "@/lib/store";
+import { isMongoId, realVariantId, useStore } from "@/lib/store";
 import { formatINR } from "@/lib/formatters";
 import type { ApiCoupon, ApiShippingCheck } from "@/lib/api/types";
-import type { Order } from "@/types/jewellery";
+import type { Order, PriceBreakup } from "@/types/jewellery";
 
 declare global {
   interface Window {
@@ -91,6 +100,89 @@ export default function CheckoutPage() {
   const [activeCoupons, setActiveCoupons] = useState<ApiCoupon[]>([]);
   const [shippingCheck, setShippingCheck] = useState<ApiShippingCheck | null>(null);
   const [shippingCheckMsg, setShippingCheckMsg] = useState("");
+  // Live per-item pricing breakup so Checkout ALWAYS displays Base Price + Making Charges + GST
+  const [itemBreakups, setItemBreakups] = useState<Record<string, PriceBreakup>>({});
+
+  useEffect(() => {
+    const mongoItems = cart.filter((c) => isMongoId(c.productId));
+    if (mongoItems.length === 0) return;
+    let active = true;
+    Promise.allSettled(
+      mongoItems.map((c) =>
+        pricingApi
+          .getBreakup({
+            productId: c.productId,
+            variantId: realVariantId(c.variantId, c.productId),
+            quantity: c.quantity,
+            gstType: "cgst_sgst",
+          })
+          .then(({ pricing }) => ({
+            key: c.variantId,
+            breakup: parseApiPricingBreakup(pricing, {
+              metalValue: c.unitPrice * c.quantity,
+              makingCharges: 0,
+              gst: 0,
+              finalPrice: c.unitPrice * c.quantity,
+              netWeightGrams: 0,
+            }),
+          }))
+      )
+    ).then((results) => {
+      if (!active) return;
+      const map: Record<string, PriceBreakup> = {};
+      results.forEach((r) => {
+        if (r.status === "fulfilled") {
+          map[r.value.key] = r.value.breakup;
+        }
+      });
+      if (Object.keys(map).length > 0) {
+        setItemBreakups((prev) => ({ ...prev, ...map }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [cart]);
+
+  const checkoutTotals = useMemo(() => {
+    let baseTotal = 0;
+    let makingTotal = 0;
+    let gstTotal = 0;
+    const perItem: Record<
+      string,
+      { base: number; making: number; gst: number; total: number }
+    > = {};
+
+    for (const item of cart) {
+      if (isMongoId(item.productId)) {
+        const bd = itemBreakups[item.variantId];
+        if (bd) {
+          baseTotal += bd.metalValue;
+          makingTotal += bd.makingCharges;
+          gstTotal += bd.gst;
+          perItem[item.variantId] = {
+            base: bd.metalValue,
+            making: bd.makingCharges,
+            gst: bd.gst,
+            total: bd.finalPrice,
+          };
+          continue;
+        }
+      }
+
+      // Use item fallback until live backend pricing breakup resolves
+      const fallbackLine = item.unitPrice * item.quantity;
+      baseTotal += fallbackLine;
+      perItem[item.variantId] = {
+        base: fallbackLine,
+        making: 0,
+        gst: 0,
+        total: fallbackLine,
+      };
+    }
+
+    return { baseTotal, makingTotal, gstTotal, perItem };
+  }, [cart, itemBreakups]);
 
   useEffect(() => {
     let active = true;
@@ -144,13 +236,25 @@ export default function CheckoutPage() {
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [confirmedPaymentLabel, setConfirmedPaymentLabel] = useState("");
 
-  const shippingFee = deliverySpeed === "express" && total < 50000 ? 499 : 0;
-  const grandTotal = total + shippingFee;
+  const preTaxSubtotal =
+    checkoutTotals.baseTotal + checkoutTotals.makingTotal;
+  const effectiveBaseSubtotal =
+    preTaxSubtotal > 0 ? preTaxSubtotal : subtotal;
+  const checkoutDiscount =
+    discount > 0 && subtotal > 0
+      ? Math.round((effectiveBaseSubtotal * discount) / subtotal)
+      : discount;
+  const shippingFee =
+    deliverySpeed === "express" && total < 50000 ? 499 : 0;
+  const grandTotal = Math.max(
+    0,
+    effectiveBaseSubtotal - checkoutDiscount + checkoutTotals.gstTotal + shippingFee
+  );
 
   const onApplyPromo = async () => {
     if (!promoCode.trim()) return;
     if (!(await applyPromo(promoCode))) {
-      setPromoError("Invalid code. Try FESTIVE10 or WEDDING15.");
+      setPromoError("Invalid or expired coupon code.");
     } else {
       setPromoError("");
       setPromoCode("");
@@ -227,6 +331,19 @@ export default function CheckoutPage() {
                 giftNote: giftNote.trim() || undefined,
                 shippingFee,
               };
+
+        // Ensure local MongoDB cart items exist on the server cart before creating order
+        if (cart.some((c) => !c.apiItemId)) {
+          await cartApi
+            .merge(
+              cart.map((c) => ({
+                productId: c.productId,
+                variantId: realVariantId(c.variantId, c.productId) ?? null,
+                quantity: c.quantity,
+              }))
+            )
+            .catch(() => null);
+        }
 
         await checkoutApi.getSummary(checkoutPayload).catch(() => null);
         const created = await checkoutApi.createOrder(
@@ -348,6 +465,13 @@ export default function CheckoutPage() {
           window.scrollTo({ top: 0, behavior: "smooth" });
           return;
         }
+
+        // Backend order was created for Razorpay, but Razorpay keys/orderId are missing
+        await refreshAccountData();
+        setFormError(
+          `Order ${created.order.orderNumber || created.order._id} was created, but online payment (Razorpay) is not configured yet. Please set Razorpay keys on backend & NEXT_PUBLIC_RAZORPAY_KEY_ID in .env.local.`
+        );
+        return;
       }
 
       // Guest / local fallback order flow
@@ -475,7 +599,7 @@ export default function CheckoutPage() {
             Add heirloom pieces to your bag before proceeding to checkout.
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
-            <Link href="/collection/bridal-sets">
+            <Link href="/collection/bridal">
               <Button variant="primary" size="md">Explore Bridal Sets</Button>
             </Link>
             <Link href="/cart">
@@ -853,28 +977,39 @@ export default function CheckoutPage() {
             </div>
 
             <ul className="max-h-72 space-y-3 overflow-y-auto pr-1">
-              {cart.map((item) => (
-                <li key={item.variantId} className="flex items-center gap-3">
-                  <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#efe9df]">
-                    <Image
-                      src={item.image}
-                      alt={item.name}
-                      fill
-                      sizes="56px"
-                      className="object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-[#141414]">{item.name}</p>
-                    <p className="truncate text-[11px] text-[#141414]/50">
-                      {item.variantLabel} · Qty {item.quantity}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold text-[#141414]">
-                    {formatINR(item.unitPrice * item.quantity)}
-                  </span>
-                </li>
-              ))}
+              {cart.map((item) => {
+                const line = checkoutTotals.perItem[item.variantId];
+                return (
+                  <li key={item.variantId} className="flex items-center gap-3">
+                    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#efe9df]">
+                      {item.image ? (
+                        <Image
+                          src={item.image}
+                          alt={item.name}
+                          fill
+                          unoptimized={item.image.startsWith("data:")}
+                          sizes="56px"
+                          className="object-cover"
+                        />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-[#141414]">{item.name}</p>
+                      <p className="truncate text-[11px] text-[#141414]/50">
+                        {item.variantLabel} · Qty {item.quantity}
+                      </p>
+                      {line && line.making > 0 && (
+                        <p className="text-[10.5px] text-[#B89758]">
+                          +{formatINR(line.making)} making charges
+                        </p>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-xs font-semibold text-[#141414]">
+                      {formatINR(line ? line.base : item.unitPrice * item.quantity)}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
 
             {/* Promo code */}
@@ -898,7 +1033,7 @@ export default function CheckoutPage() {
                     <input
                       value={promoCode}
                       onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                      placeholder="FESTIVE10 / WEDDING15"
+                      placeholder="Enter coupon code"
                       className="h-9 flex-1 rounded-full border border-[#141414]/15 bg-white px-3.5 text-xs outline-none focus:border-[#B89758]"
                     />
                     <Button type="button" size="sm" variant="gold" onClick={onApplyPromo}>
@@ -926,13 +1061,29 @@ export default function CheckoutPage() {
 
             <dl className="space-y-2 border-t border-[#141414]/8 pt-4 text-sm">
               <div className="flex justify-between">
-                <dt className="text-[#141414]/60">Subtotal ({cartCount} items)</dt>
-                <dd className="font-medium">{formatINR(subtotal)}</dd>
+                <dt className="text-[#141414]/60">Base Price ({cartCount} items)</dt>
+                <dd className="font-medium">{formatINR(checkoutTotals.baseTotal)}</dd>
               </div>
-              {discount > 0 && (
+              {checkoutTotals.makingTotal > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-[#141414]/60">Making Charges</dt>
+                  <dd className="font-medium text-[#141414]">
+                    +{formatINR(checkoutTotals.makingTotal)}
+                  </dd>
+                </div>
+              )}
+              {checkoutDiscount > 0 && (
                 <div className="flex justify-between text-[#B89758]">
                   <dt>Discount</dt>
-                  <dd>−{formatINR(discount)}</dd>
+                  <dd>−{formatINR(checkoutDiscount)}</dd>
+                </div>
+              )}
+              {checkoutTotals.gstTotal > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-[#141414]/60">GST (3%)</dt>
+                  <dd className="font-medium text-[#141414]">
+                    +{formatINR(checkoutTotals.gstTotal)}
+                  </dd>
                 </div>
               )}
               <div className="flex justify-between">
@@ -942,13 +1093,13 @@ export default function CheckoutPage() {
                 </dd>
               </div>
               <div className="flex justify-between border-t border-[#141414]/10 pt-3 text-base font-semibold">
-                <dt>Total</dt>
+                <dt>Total Payable</dt>
                 <dd className="heading-serif text-2xl font-semibold text-[#141414]">
                   {formatINR(grandTotal)}
                 </dd>
               </div>
               <p className="text-[11px] text-[#141414]/45">
-                Inclusive of 3% GST and all applicable taxes.
+                Includes making charges &amp; 3% GST shown above.
               </p>
             </dl>
 

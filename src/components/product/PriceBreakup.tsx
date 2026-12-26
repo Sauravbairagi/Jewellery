@@ -34,19 +34,19 @@ export default function PriceBreakupAccordion({
           <dd className="text-[#141414]">{formatWeight(breakup.netWeightGrams)}</dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-[#141414]/60">Gold / metal value</dt>
-          <dd className="text-[#141414]">{formatINR(breakup.metalValue)}</dd>
+          <dt className="text-[#141414]/60">Base price (metal / stones)</dt>
+          <dd className="font-medium text-[#141414]">{formatINR(breakup.metalValue)}</dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-[#141414]/60">Making charges</dt>
-          <dd className="text-[#141414]">{formatINR(breakup.makingCharges)}</dd>
+          <dt className="text-[#141414]/60">Making charges (at checkout)</dt>
+          <dd className="text-[#141414]">+{formatINR(breakup.makingCharges)}</dd>
         </div>
         <div className="flex justify-between">
-          <dt className="text-[#141414]/60">GST (3%)</dt>
-          <dd className="text-[#141414]">{formatINR(breakup.gst)}</dd>
+          <dt className="text-[#141414]/60">GST (3%, at checkout)</dt>
+          <dd className="text-[#141414]">+{formatINR(breakup.gst)}</dd>
         </div>
         <div className="flex justify-between border-t border-[#141414]/10 pt-3 text-base font-semibold">
-          <dt>Final Price</dt>
+          <dt>Total at Checkout</dt>
           <dd className="text-[#B89758]">{formatINR(breakup.finalPrice)}</dd>
         </div>
         <div className="pt-1 text-right">

@@ -1,7 +1,7 @@
 // src/app/collection/[slug]/CollectionClient.tsx
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import ProductCard from "@/components/product/ProductCard";
 import FilterSidebar, {
@@ -15,10 +15,9 @@ import type { Product } from "@/types/jewellery";
 type SortKey = "featured" | "price-asc" | "price-desc" | "rating";
 
 export default function CollectionClient({
-  products,
   activeCategory,
 }: {
-  products: Product[];
+  products?: Product[];
   activeCategory: string;
 }) {
   const searchParams = useSearchParams();
@@ -28,9 +27,10 @@ export default function CollectionClient({
     occasions: initialOccasion ? [initialOccasion] : [],
   }));
   const [sortBy, setSortBy] = useState<SortKey>("featured");
-  const [remoteProducts, setRemoteProducts] = useState<Product[] | null>(null);
+  const [remoteProducts, setRemoteProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Live backend filter & sort (GET /products) with seamless fallback to local catalog
+  // Strictly live backend filter & sort (GET /products)
   useEffect(() => {
     let active = true;
     const apiSort =
@@ -41,6 +41,10 @@ export default function CollectionClient({
         : sortBy === "rating"
         ? "rating"
         : "newest";
+
+    Promise.resolve().then(() => {
+      if (active) setLoading(true);
+    });
 
     productsApi
       .list({
@@ -54,11 +58,13 @@ export default function CollectionClient({
       })
       .then((res) => {
         if (!active) return;
-        const mapped = (res.products || []).map(mapApiProduct);
-        setRemoteProducts(mapped.length > 0 ? mapped : null);
+        setRemoteProducts((res.products || []).map(mapApiProduct));
       })
       .catch(() => {
-        if (active) setRemoteProducts(null);
+        if (active) setRemoteProducts([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
 
     return () => {
@@ -66,35 +72,7 @@ export default function CollectionClient({
     };
   }, [activeCategory, filters, sortBy]);
 
-  const localFiltered = useMemo(() => {
-    const matches = products.filter((p) => {
-      const priceOk = p.basePrice <= filters.maxPrice;
-      const variantMatches = p.variants.some((v) => {
-        const metalOk =
-          filters.metals.length === 0 || filters.metals.includes(v.metal);
-        const purityOk =
-          filters.purities.length === 0 || filters.purities.includes(v.purity);
-        return metalOk && purityOk;
-      });
-      const occasionOk =
-        filters.occasions.length === 0 ||
-        Boolean(p.occasion?.some((o) => filters.occasions.includes(o)));
-      return priceOk && variantMatches && occasionOk;
-    });
-
-    if (sortBy === "price-asc") {
-      return [...matches].sort((a, b) => a.basePrice - b.basePrice);
-    }
-    if (sortBy === "price-desc") {
-      return [...matches].sort((a, b) => b.basePrice - a.basePrice);
-    }
-    if (sortBy === "rating") {
-      return [...matches].sort((a, b) => b.rating - a.rating);
-    }
-    return matches;
-  }, [products, filters, sortBy]);
-
-  const filtered = remoteProducts ?? localFiltered;
+  const filtered = remoteProducts;
 
   return (
     <div className="flex flex-col gap-7 lg:flex-row lg:items-start">
@@ -107,8 +85,14 @@ export default function CollectionClient({
       <div className="min-w-0 flex-1">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-[#141414]/55">
-            Showing <span className="font-medium text-[#141414]">{filtered.length}</span> of{" "}
-            {products.length} pieces
+            {loading ? (
+              "Loading pieces…"
+            ) : (
+              <>
+                Showing <span className="font-medium text-[#141414]">{filtered.length}</span>{" "}
+                {filtered.length === 1 ? "piece" : "pieces"}
+              </>
+            )}
           </p>
 
           <select
@@ -124,13 +108,23 @@ export default function CollectionClient({
           </select>
         </div>
 
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 lg:gap-x-5 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="space-y-3">
+                <div className="aspect-[4/5] animate-pulse rounded-xl bg-[#efe9df]" />
+                <div className="h-4 w-3/4 animate-pulse rounded bg-[#efe9df]" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-[#efe9df]" />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[#141414]/20 bg-white/50 py-20 text-center">
             <p className="heading-serif text-2xl text-[#141414]/65">
-              No pieces match your filters
+              No pieces found in this collection
             </p>
             <p className="mt-2 text-sm text-[#141414]/45">
-              Try widening your price range or clicking Clear All.
+              Try widening your filters or add active products from the admin panel.
             </p>
             <button
               type="button"

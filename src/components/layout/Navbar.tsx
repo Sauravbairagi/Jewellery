@@ -7,8 +7,10 @@ import { useRef, useState } from "react";
 import { useStore } from "@/lib/store";
 import Drawer from "@/components/ui/Drawer";
 import NavbarSearch from "@/components/layout/NavbarSearch";
-import { categories } from "@/data/products";
+import { useLiveCategories } from "@/lib/api/useLiveCategories";
+// import { categories } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
 
+/* Hardcoded nav items disabled — generated live from backend GET /categories
 const NAV_ITEMS = [
   { href: "/", label: "Home", shortLabel: "Home", isBridal: false },
   { href: "/collection/rings", label: "Rings", shortLabel: "Rings", isBridal: false },
@@ -28,9 +30,20 @@ const NAV_ITEMS = [
   },
   { href: "/collection/bridal-sets", label: "Bridal", shortLabel: "Bridal", isBridal: true },
 ];
+*/
 
 export default function Navbar() {
   const pathname = usePathname();
+  const { categories } = useLiveCategories();
+  const navItems = [
+    { href: "/", label: "Home", shortLabel: "Home", isBridal: false },
+    ...categories.slice(0, 6).map((c) => ({
+      href: `/collection/${c.slug}`,
+      label: c.label,
+      shortLabel: c.label.split("&")[0].trim(),
+      isBridal: c.slug.toLowerCase().includes("bridal"),
+    })),
+  ];
   const {
     cartCount,
     wishlist,
@@ -77,7 +90,7 @@ export default function Navbar() {
           aria-label="Categories"
           className="hidden items-center gap-3.5 lg:flex xl:gap-5"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
@@ -259,6 +272,18 @@ export default function Navbar() {
                         <circle cx="12" cy="10" r="3" />
                       </svg>
                       <span>My Addresses</span>
+                    </Link>
+
+                    <Link
+                      href="/rates"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-[#141414]/85 transition-colors hover:bg-[#FAF8F5] hover:text-[#141414]"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-[#B89758]">
+                        <path d="M3 17l6-6 4 4 8-8" />
+                        <path d="M14 7h7v7" />
+                      </svg>
+                      <span>Live Metal Rates</span>
                     </Link>
                   </nav>
 
@@ -446,6 +471,13 @@ export default function Navbar() {
                   {cartCount}
                 </span>
               )}
+            </Link>
+            <Link
+              href="/rates"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
+            >
+              Live Metal Rates
             </Link>
             <Link
               href="/contact"

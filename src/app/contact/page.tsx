@@ -6,6 +6,7 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import { appointmentsApi, enquiriesApi } from "@/lib/api/services";
+import { saveEnquiryToHistory } from "@/components/profile/EnquiriesSection";
 import { ApiError } from "@/lib/api/client";
 import { useStore } from "@/lib/store";
 import type { ApiEnquiry } from "@/lib/api/types";
@@ -55,6 +56,7 @@ export default function ContactPage() {
         message: message.trim(),
       });
       setEnqResult(res.enquiry);
+      if (res.enquiry) saveEnquiryToHistory(res.enquiry);
       setSubject("");
       setMessage("");
     } catch (err) {
@@ -71,6 +73,7 @@ export default function ContactPage() {
     try {
       const res = await enquiriesApi.track(trackTicket.trim(), trackEmail.trim());
       setTracked(res.enquiry);
+      if (res.enquiry) saveEnquiryToHistory(res.enquiry);
     } catch (err) {
       setTrackError(err instanceof ApiError ? err.message : "Ticket not found.");
     }

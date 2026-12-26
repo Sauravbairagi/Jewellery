@@ -1,12 +1,7 @@
 // src/app/collection/[slug]/page.tsx
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
-import { getProductsByCategory, categories } from "@/data/products";
+// import { getProductsByCategory, categories } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
 import CollectionClient from "./CollectionClient";
-
-export function generateStaticParams() {
-  return categories.map((c) => ({ slug: c.slug }));
-}
 
 export default async function CollectionPage({
   params,
@@ -14,10 +9,10 @@ export default async function CollectionPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const category = categories.find((c) => c.slug === slug);
-  if (!category) notFound();
-
-  const items = getProductsByCategory(category.slug);
+  const label = slug
+    .split("-")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
 
   return (
     <div className="container-luxury py-8">
@@ -26,9 +21,11 @@ export default async function CollectionPage({
           Collection
         </p>
         <h1 className="heading-serif mt-1.5 text-4xl font-medium sm:text-5xl">
-          {category.label}
+          {label}
         </h1>
-        <p className="mt-2 max-w-lg text-sm text-[#141414]/60">{category.blurb}</p>
+        <p className="mt-2 max-w-lg text-sm text-[#141414]/60">
+          Discover curated BIS-hallmarked jewellery pieces.
+        </p>
       </header>
 
       <Suspense
@@ -36,7 +33,7 @@ export default async function CollectionPage({
           <div className="py-12 text-sm text-[#141414]/50">Loading collection…</div>
         }
       >
-        <CollectionClient products={items} activeCategory={category.slug} />
+        <CollectionClient activeCategory={slug} />
       </Suspense>
     </div>
   );

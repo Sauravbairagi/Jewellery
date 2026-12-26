@@ -7,42 +7,56 @@ import { useMemo } from "react";
 import Badge from "@/components/ui/Badge";
 import AddToBagButton from "@/components/product/AddToBagButton";
 import { computePriceBreakup } from "@/data/products";
+import { estimateBasePriceFromRates, useLiveRates } from "@/lib/api/useLiveRates";
 import { formatINR, variantLabel } from "@/lib/formatters";
-import { useStore } from "@/lib/store";
+import { isMongoId, useStore } from "@/lib/store";
 import type { Product } from "@/types/jewellery";
 
 export default function ProductCard({ product }: { product: Product }) {
   const { wishlist, toggleWishlist } = useStore();
+  const liveRates = useLiveRates();
   const liked = wishlist.includes(product.id);
 
-  // Pick the lowest-priced variant so the card price matches what gets added
-  const { variant: defaultVariant, price: defaultPrice } = useMemo(
-    () =>
-      product.variants
-        .map((v) => ({ variant: v, price: computePriceBreakup(v).finalPrice }))
-        .reduce((best, curr) => (curr.price < best.price ? curr : best)),
-    [product.variants]
-  );
+  // Pick the lowest-priced variant and display its BASE price (making charges added at checkout)
+  const { variant: defaultVariant, basePrice } = useMemo(() => {
+    const pick = product.variants
+      .map((v) => ({ variant: v, metalValue: computePriceBreakup(v).metalValue }))
+      .reduce((best, curr) => (curr.metalValue < best.metalValue ? curr : best));
+
+    const resolvedBase =
+      isMongoId(product.id) || pick.metalValue === 0
+        ? estimateBasePriceFromRates(product, liveRates)
+        : pick.metalValue;
+
+    return { variant: pick.variant, basePrice: resolvedBase };
+  }, [product, liveRates]);
 
   return (
     <article className="group relative">
       <Link href={`/product/${product.slug}`} className="block">
         <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-[#efe9df] img-zoom">
-          <Image
-            src={product.images[0]}
-            alt={product.name}
-            fill
-            sizes="(max-width: 768px) 50vw, 25vw"
-            className="object-cover"
-          />
+          {product.images[0] ? (
+            <Image
+              src={product.images[0]}
+              alt={product.name}
+              fill
+              unoptimized={product.images[0].startsWith("data:")}
+              sizes="(max-width: 768px) 50vw, 25vw"
+              className="object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-[11px] uppercase tracking-wider text-[#141414]/35">
+              No image
+            </div>
+          )}
           {/* Badges */}
           <div className="absolute left-3 top-3 flex flex-col gap-1.5">
             {product.isBestSeller && <Badge tone="gold">Best Seller</Badge>}
             {product.isNew && <Badge tone="dark">New</Badge>}
-            {product.compareAtPrice && product.compareAtPrice > product.basePrice && (
+            {product.compareAtPrice && product.compareAtPrice > basePrice && basePrice > 0 && (
               <Badge tone="light">
                 {Math.round(
-                  ((product.compareAtPrice - product.basePrice) / product.compareAtPrice) * 100
+                  ((product.compareAtPrice - basePrice) / product.compareAtPrice) * 100
                 )}
                 % off
               </Badge>
@@ -79,7 +93,7 @@ export default function ProductCard({ product }: { product: Product }) {
         <p className="mt-0.5 line-clamp-1 text-xs text-[#141414]/50">{product.subtitle}</p>
         <div className="mt-2 flex items-baseline gap-2">
           <span className="text-sm font-semibold text-[#141414]">
-            {formatINR(product.basePrice)}
+            {basePrice > 0 ? formatINR(basePrice) : "—"}
           </span>
           {product.compareAtPrice && (
             <span className="text-xs text-[#141414]/40 line-through">
@@ -87,7 +101,7 @@ export default function ProductCard({ product }: { product: Product }) {
             </span>
           )}
         </div>
-        <p className="mt-1 text-[10px] uppercase tracking-wider text-[#141414]/40">
+        <p className="mt-1 line-clamp-1 text-[10px] uppercase tracking-wider text-[#141414]/40">
           {product.bisHallmark}
         </p>
 
@@ -104,8 +118,8 @@ export default function ProductCard({ product }: { product: Product }) {
                 defaultVariant.purity,
                 defaultVariant.netWeightGrams
               ),
-              image: product.images[0],
-              unitPrice: defaultPrice,
+              image: product.images[0] || "",
+              unitPrice: basePrice,
             }}
           />
         </div>
