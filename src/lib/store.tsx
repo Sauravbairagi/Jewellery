@@ -234,7 +234,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const syncAccountData = useCallback(async () => {
+  const syncAccountData = useCallback(async (preserveGuestCart?: CartItem[]) => {
     const [meRes, addrRes, cartRes, wishRes, ordRes] = await Promise.allSettled([
       usersApi.getMe(),
       usersApi.getAddresses(),
@@ -270,10 +270,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Prepare mapped cart & orders, then enrich missing images from live backend catalog once
     let nextCart: CartItem[] | null = null;
     if (cartRes.status === "fulfilled" && cartRes.value.cart) {
-      const prevCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
+      const prevCart =
+        preserveGuestCart && preserveGuestCart.length > 0
+          ? preserveGuestCart
+          : readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
       const mapped = mapApiCartItems(cartRes.value.cart, prevCart);
-      const localOnly = prevCart.filter((c) => !isMongoId(c.productId));
-      nextCart = [...mapped, ...localOnly];
+
+      if (preserveGuestCart && preserveGuestCart.length > 0) {
+        // Guarantee guest cart items are NEVER dropped or altered during sign-in
+        const serverKey = (c: CartItem) =>
+          `${c.productId}:${realVariantId(c.variantId, c.productId) ?? ""}`;
+        const serverMap = new Map(mapped.map((c) => [serverKey(c), c]));
+        const preserved: CartItem[] = preserveGuestCart.map((g) => {
+          const s = serverMap.get(serverKey(g));
+          if (!s) return g;
+          serverMap.delete(serverKey(g));
+          return {
+            ...s,
+            image: s.image || g.image,
+            productSlug: s.productSlug || g.productSlug,
+            name: s.name || g.name,
+            variantLabel: s.variantLabel || g.variantLabel,
+            unitPrice: g.unitPrice > 0 ? g.unitPrice : s.unitPrice,
+            quantity: Math.max(g.quantity, s.quantity),
+          };
+        });
+        nextCart = [...preserved, ...serverMap.values()];
+      } else {
+        const localOnly = prevCart.filter((c) => !isMongoId(c.productId));
+        nextCart = [...mapped, ...localOnly];
+      }
+    } else if (preserveGuestCart && preserveGuestCart.length > 0) {
+      nextCart = preserveGuestCart;
     }
 
     let nextOrders: Order[] | null = null;
@@ -323,11 +351,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (nextCart && cartRes.status === "fulfilled" && cartRes.value.cart) {
+    if (
+      nextCart &&
+      ((cartRes.status === "fulfilled" && cartRes.value.cart) ||
+        (preserveGuestCart && preserveGuestCart.length > 0))
+    ) {
       writeStorage<CartItem[]>(CART_KEY, nextCart);
-      if (cartRes.value.cart.coupon?.code) {
+      if (cartRes.status === "fulfilled" && cartRes.value.cart?.coupon?.code) {
         writeStorage<string | null>(PROMO_KEY, cartRes.value.cart.coupon.code);
-      } else {
+      } else if (cartRes.status === "fulfilled") {
         writeStorage<string | null>(PROMO_KEY, null);
       }
     }
@@ -375,9 +407,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [syncAccountData]);
 
-  const mergeGuestCart = useCallback(async () => {
-    const localCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
-    const mergeable = localCart
+  const mergeGuestCart = useCallback(async (guestSnapshot: CartItem[]) => {
+    const mergeable = guestSnapshot
       .filter((c) => isMongoId(c.productId))
       .map((c) => ({
         productId: c.productId,
@@ -387,14 +418,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (mergeable.length === 0) return;
     try {
       const { cart: apiCart } = await cartApi.merge(mergeable);
-      writeStorage<CartItem[]>(CART_KEY, mapApiCartItems(apiCart, localCart));
+      const merged = mapApiCartItems(apiCart, guestSnapshot);
+      const serverKey = (c: CartItem) =>
+        `${c.productId}:${realVariantId(c.variantId, c.productId) ?? ""}`;
+      const serverMap = new Map(merged.map((c) => [serverKey(c), c]));
+      const preserved: CartItem[] = guestSnapshot.map((g) => {
+        const s = serverMap.get(serverKey(g));
+        if (!s) return g;
+        serverMap.delete(serverKey(g));
+        return {
+          ...s,
+          image: s.image || g.image,
+          productSlug: s.productSlug || g.productSlug,
+          name: s.name || g.name,
+          variantLabel: s.variantLabel || g.variantLabel,
+          unitPrice: g.unitPrice > 0 ? g.unitPrice : s.unitPrice,
+          quantity: g.quantity,
+        };
+      });
+      writeStorage<CartItem[]>(CART_KEY, [...preserved, ...serverMap.values()]);
     } catch {
-      // Keep local guest items untouched if merge fails
+      // Keep local guest items completely untouched if merge fails
+      writeStorage<CartItem[]>(CART_KEY, guestSnapshot);
     }
   }, []);
 
   const login = useCallback(
     async (email: string, password: string) => {
+      const guestCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
       const res = await authApi.login({ email, password });
       setAccessToken(res.accessToken);
       setAuthUser(res.user);
@@ -410,14 +461,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ? normalizeOccasionDate(res.user.occasionDate)
             : normalizeOccasionDate(current.occasionDate),
       });
-      await mergeGuestCart();
-      await syncAccountData();
+      await mergeGuestCart(guestCart);
+      await syncAccountData(guestCart);
     },
     [mergeGuestCart, syncAccountData]
   );
 
   const register = useCallback(
     async (body: { name: string; email: string; phone?: string; password: string }) => {
+      const guestCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
       const res = await authApi.register(body);
       setAccessToken(res.accessToken);
       setAuthUser(res.user);
@@ -427,8 +479,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         email: res.user.email,
         phone: res.user.phone || body.phone || "",
       });
-      await mergeGuestCart();
-      await syncAccountData();
+      await mergeGuestCart(guestCart);
+      await syncAccountData(guestCart);
     },
     [mergeGuestCart, syncAccountData]
   );

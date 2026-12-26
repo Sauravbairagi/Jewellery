@@ -65,9 +65,8 @@ export default function CheckoutPage() {
     removePromo,
     profile,
     addresses,
-    addAddress,
-    placeOrder,
     isAuthenticated,
+    authChecked,
     refreshAccountData,
   } = useStore();
 
@@ -264,6 +263,11 @@ export default function CheckoutPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
+
+    if (!isAuthenticated) {
+      setFormError("Please sign in to place your order. Your cart items will stay saved.");
+      return;
+    }
 
     const useSaved = selectedAddressId !== "new";
     const chosenSaved = useSaved
@@ -474,32 +478,10 @@ export default function CheckoutPage() {
         return;
       }
 
-      // Guest / local fallback order flow
-      let formattedAddress = "";
-      if (chosenSaved) {
-        formattedAddress = `${chosenSaved.recipient}, ${chosenSaved.line1}, ${chosenSaved.city}, ${chosenSaved.state} – ${chosenSaved.pincode} (${chosenSaved.phone})`;
-      } else {
-        if (saveToProfile) {
-          await addAddress({
-            label: addrLabel,
-            recipient: fullName.trim(),
-            phone: phone.trim(),
-            line1: line1.trim(),
-            city: city.trim(),
-            state: stateName.trim(),
-            pincode: pincode.trim(),
-            isDefault: addresses.length === 0,
-          });
-        }
-        formattedAddress = `${fullName.trim()}, ${line1.trim()}, ${city.trim()}, ${stateName.trim()} – ${pincode.trim()} (${phone.trim()})`;
-      }
-
-      const order = placeOrder(formattedAddress);
-      if (order) {
-        setConfirmedPaymentLabel(paymentLabels[paymentMethod]);
-        setConfirmedOrder(order);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
+      // Authenticated user with non-MongoDB items should not place a fake local order
+      setFormError(
+        "Some items in your bag are not synced with the server. Please refresh your bag and try again."
+      );
     } catch (err) {
       setFormError(
         err instanceof ApiError
@@ -640,6 +622,24 @@ export default function CheckoutPage() {
           100% Insured Delivery
         </span>
       </header>
+
+      {authChecked && !isAuthenticated && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#B89758]/40 bg-[#B89758]/10 px-5 py-4">
+          <div>
+            <p className="text-sm font-semibold text-[#141414]">
+              Sign in required to place your order
+            </p>
+            <p className="mt-0.5 text-xs text-[#141414]/65">
+              Your cart items are safely saved and will remain unchanged after you sign in.
+            </p>
+          </div>
+          <Link href="/auth?next=/checkout">
+            <Button type="button" variant="primary" size="sm">
+              Sign In / Register
+            </Button>
+          </Link>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="grid gap-10 lg:grid-cols-12">
         {/* Left: Checkout Steps */}
@@ -1103,9 +1103,17 @@ export default function CheckoutPage() {
               </p>
             </dl>
 
-            <Button type="submit" fullWidth variant="primary" size="lg" disabled={submitting}>
-              {submitting ? "Processing…" : `Place Order · ${formatINR(grandTotal)}`}
-            </Button>
+            {isAuthenticated ? (
+              <Button type="submit" fullWidth variant="primary" size="lg" disabled={submitting}>
+                {submitting ? "Processing…" : `Place Order · ${formatINR(grandTotal)}`}
+              </Button>
+            ) : (
+              <Link href="/auth?next=/checkout" className="block">
+                <Button type="button" fullWidth variant="primary" size="lg">
+                  Sign In to Place Order
+                </Button>
+              </Link>
+            )}
 
             <ul className="space-y-1.5 border-t border-[#141414]/8 pt-3.5 text-[11px] text-[#141414]/60">
               {[
