@@ -568,9 +568,18 @@ function ProfileContent() {
                     Phone Number
                   </label>
                   <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    title="Enter a 10-digit mobile number"
                     value={draft.phone}
-                    onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-                    placeholder="+91 98765 43210"
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        phone: e.target.value.replace(/\D/g, "").slice(0, 10),
+                      })
+                    }
+                    placeholder="9876543210"
                     className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   />
                 </div>
@@ -700,9 +709,19 @@ function ProfileContent() {
                   </label>
                   <input
                     required
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    title="Enter a 10-digit mobile number"
                     value={addrForm.phone}
-                    onChange={(e) => setAddrForm({ ...addrForm, phone: e.target.value })}
-                    placeholder="+91 98765 43210"
+                    onChange={(e) =>
+                      setAddrForm({
+                        ...addrForm,
+                        phone: e.target.value.replace(/\D/g, "").slice(0, 10),
+                      })
+                    }
+                    placeholder="9876543210"
                     className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                   />
                 </div>

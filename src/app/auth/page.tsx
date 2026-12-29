@@ -7,9 +7,18 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Button from "@/components/ui/Button";
 import { useStore } from "@/lib/store";
 import { authApi } from "@/lib/api/services";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, setAccessToken } from "@/lib/api/client";
 
 type AuthMode = "login" | "register" | "forgot" | "reset";
+
+function formatExpiry(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
 
 function AuthContent() {
   const router = useRouter();
@@ -28,7 +37,9 @@ function AuthContent() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [resetToken, setResetToken] = useState(searchParams.get("token") || "");
+  const [resetExpiresAt, setResetExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Array<{ field: string; message: string }>>([]);
@@ -38,6 +49,18 @@ function AuthContent() {
     setError("");
     setFieldErrors([]);
     setNotice("");
+  };
+
+  const switchMode = (nextMode: AuthMode) => {
+    resetMessages();
+    if (nextMode !== "reset") {
+      setResetExpiresAt(null);
+      setConfirmPassword("");
+    }
+    if (nextMode === "login") {
+      setResetToken("");
+    }
+    setMode(nextMode);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,15 +81,42 @@ function AuthContent() {
         });
         router.push(redirectTo);
       } else if (mode === "forgot") {
-        await authApi.forgotPassword(email.trim());
-        setNotice(
-          "If an account exists for that email, password reset instructions have been sent."
-        );
+        const data = await authApi.forgotPassword(email.trim());
+        if (data?.resetToken) {
+          setResetToken(data.resetToken);
+          setResetExpiresAt(data.expiresAt || null);
+          setPassword("");
+          setConfirmPassword("");
+          setMode("reset");
+          setNotice(
+            "Choose a new password below to complete your password reset."
+          );
+        } else {
+          setResetExpiresAt(null);
+          setNotice(
+            "If an account exists for that email, password reset instructions have been sent."
+          );
+        }
       } else if (mode === "reset") {
+        if (!resetToken.trim()) {
+          setError("Reset session is missing or expired. Please request a new reset link.");
+          return;
+        }
+        if (password !== confirmPassword) {
+          setError("Passwords do not match.");
+          return;
+        }
         await authApi.resetPassword({ token: resetToken.trim(), password });
-        setNotice("Password reset successful. You can now sign in with your new password.");
+        // Backend invalidates old refresh tokens on reset; clear any stale local token.
+        setAccessToken(null);
+        setNotice(
+          "Password reset successful. Previous sessions have been invalidated — please sign in with your new password."
+        );
         setMode("login");
         setPassword("");
+        setConfirmPassword("");
+        setResetToken("");
+        setResetExpiresAt(null);
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -134,7 +184,7 @@ function AuthContent() {
               ? "Join Aurelia for seamless checkout, order tracking and concierge care."
               : mode === "forgot"
               ? "Enter your registered email to receive reset instructions."
-              : "Paste your reset token and choose a new strong password."}
+              : "Choose a new strong password for your account."}
           </p>
         </div>
 
@@ -177,7 +227,12 @@ function AuthContent() {
 
         {notice && (
           <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-            {notice}
+            <p>{notice}</p>
+            {mode === "reset" && resetExpiresAt && (
+              <p className="mt-1 font-normal text-emerald-700">
+                Expires: {formatExpiry(resetExpiresAt)}
+              </p>
+            )}
           </div>
         )}
 
@@ -201,9 +256,14 @@ function AuthContent() {
                   Phone Number
                 </label>
                 <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Enter a 10-digit mobile number"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+919876543210"
+                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="9876543210"
                   className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                 />
               </div>
@@ -226,21 +286,6 @@ function AuthContent() {
             </div>
           )}
 
-          {mode === "reset" && (
-            <div>
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#141414]/60">
-                Reset Token *
-              </label>
-              <input
-                required
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
-                placeholder="Paste token from email"
-                className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
-              />
-            </div>
-          )}
-
           {mode !== "forgot" && (
             <div>
               <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#141414]/60">
@@ -258,14 +303,28 @@ function AuthContent() {
             </div>
           )}
 
+          {mode === "reset" && (
+            <div>
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#141414]/60">
+                Confirm New Password *
+              </label>
+              <input
+                required
+                type="password"
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
+              />
+            </div>
+          )}
+
           {mode === "login" && (
             <div className="text-right">
               <button
                 type="button"
-                onClick={() => {
-                  resetMessages();
-                  setMode("forgot");
-                }}
+                onClick={() => switchMode("forgot")}
                 className="text-xs font-medium text-[#B89758] hover:underline"
               >
                 Forgot password?
@@ -288,40 +347,31 @@ function AuthContent() {
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-4 border-t border-[#141414]/8 pt-4 text-xs text-[#141414]/55">
           {mode === "forgot" && (
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className="hover:text-[#141414]"
+            >
+              Back to Sign In
+            </button>
+          )}
+          {mode === "reset" && (
             <>
               <button
                 type="button"
-                onClick={() => {
-                  resetMessages();
-                  setMode("reset");
-                }}
+                onClick={() => switchMode("forgot")}
                 className="text-[#B89758] hover:underline"
               >
-                Have a reset token?
+                Request a new link
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  resetMessages();
-                  setMode("login");
-                }}
+                onClick={() => switchMode("login")}
                 className="hover:text-[#141414]"
               >
                 Back to Sign In
               </button>
             </>
-          )}
-          {mode === "reset" && (
-            <button
-              type="button"
-              onClick={() => {
-                resetMessages();
-                setMode("login");
-              }}
-              className="hover:text-[#141414]"
-            >
-              Back to Sign In
-            </button>
           )}
           {(mode === "login" || mode === "register") && (
             <Link href="/" className="hover:text-[#B89758]">

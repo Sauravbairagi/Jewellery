@@ -14,6 +14,7 @@ import type {
   ApiCoupon,
   ApiEnquiry,
   ApiExchangeRequest,
+  ApiForgotPasswordPayload,
   ApiGstType,
   ApiHealthData,
   ApiMetal,
@@ -55,7 +56,7 @@ export const authApi = {
       skipRefresh: true,
     }),
   forgotPassword: (email: string) =>
-    apiRequest<Record<string, never>>("/auth/forgot-password", {
+    apiRequest<ApiForgotPasswordPayload>("/auth/forgot-password", {
       method: "POST",
       body: { email },
     }),

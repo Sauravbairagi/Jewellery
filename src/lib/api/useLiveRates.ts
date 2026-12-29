@@ -93,8 +93,10 @@ export function parseApiPricingBreakup(
 ): PriceBreakup {
   if (!pricing) return fallback;
   const bd = pricing.breakdown;
+  const qty = pricing.quantity && pricing.quantity > 0 ? pricing.quantity : 1;
 
-  const metalCost =
+  // Live backend sends per-unit metalCost/stoneCost/makingCharges.amount alongside total subtotal/gst/total
+  const unitMetal =
     bd?.metalCost !== undefined
       ? bd.metalCost + (bd.stoneCost ?? 0)
       : pricing.metalValue !== undefined
@@ -102,12 +104,21 @@ export function parseApiPricingBreakup(
       : fallback.metalValue;
 
   const makingRaw = bd?.makingCharges ?? pricing.makingCharges;
-  const makingCharges =
+  const unitMaking =
     typeof makingRaw === "number"
       ? makingRaw
       : typeof makingRaw === "object" && makingRaw !== null
       ? makingRaw.amount ?? 0
       : fallback.makingCharges;
+
+  const isPerUnitBreakdown =
+    qty > 1 &&
+    bd?.unitSubtotal !== undefined &&
+    bd?.subtotal !== undefined &&
+    Math.abs(bd.subtotal - bd.unitSubtotal * qty) < 0.01;
+
+  const metalCost = isPerUnitBreakdown ? unitMetal * qty : unitMetal;
+  const makingCharges = isPerUnitBreakdown ? unitMaking * qty : unitMaking;
 
   const gstRaw = bd?.gst ?? pricing.gst;
   const gst =

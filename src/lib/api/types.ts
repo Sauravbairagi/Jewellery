@@ -58,6 +58,12 @@ export interface ApiAuthPayload {
   accessToken: string;
 }
 
+export interface ApiForgotPasswordPayload {
+  /** Temporary testing fields returned until email/SMTP is connected in production. */
+  resetToken?: string;
+  expiresAt?: string;
+}
+
 export interface ApiAddress {
   _id: string;
   label?: string;

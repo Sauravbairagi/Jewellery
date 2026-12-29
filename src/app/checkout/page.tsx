@@ -279,6 +279,10 @@ export default function CheckoutPage() {
         setFormError("Please enter your full name and phone number.");
         return;
       }
+      if (phone.replace(/\D/g, "").length !== 10) {
+        setFormError("Please enter a valid 10-digit mobile number.");
+        return;
+      }
       if (!line1.trim() || !city.trim() || !stateName.trim() || !pincode.trim()) {
         setFormError("Please complete all required delivery address fields.");
         return;
@@ -681,9 +685,13 @@ export default function CheckoutPage() {
                   Mobile Number *
                 </label>
                 <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  title="Enter a 10-digit mobile number"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  placeholder="9876543210"
                   className="h-11 w-full rounded-xl border border-[#141414]/15 bg-[#FAF8F5] px-4 text-sm outline-none focus:border-[#B89758]"
                 />
               </div>
