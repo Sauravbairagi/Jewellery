@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/lib/store";
 import Drawer from "@/components/ui/Drawer";
 import NavbarSearch from "@/components/layout/NavbarSearch";
@@ -53,9 +53,14 @@ export default function Navbar() {
     authUser,
     clearProfile,
   } = useStore();
+  const [mounted, setMounted] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    Promise.resolve().then(() => setMounted(true));
+  }, []);
 
   const openProfileMenu = () => {
     if (closeTimer.current) {
@@ -70,10 +75,15 @@ export default function Navbar() {
     closeTimer.current = setTimeout(() => setProfileOpen(false), 120);
   };
 
-  const displayName = authUser?.name || profile.fullName.trim();
+  const visibleCartCount = mounted ? cartCount : 0;
+  const visibleWishlistCount = mounted ? wishlist.length : 0;
+  const visibleOrdersCount = mounted ? orders.length : 0;
+  const displayName = mounted ? authUser?.name || profile.fullName.trim() : "";
   const firstName = displayName.split(" ")[0];
   const greeting = firstName ? `Hi, ${firstName}` : "Aurelia Guest";
-  const subtitle = authUser?.email || profile.email.trim() || "Sign in for full access";
+  const subtitle = mounted
+    ? authUser?.email || profile.email.trim() || "Sign in for full access"
+    : "Sign in for full access";
 
   return (
     <header className="sticky top-0 z-50 border-b border-[#141414]/8 bg-[#FAF8F5]/95 backdrop-blur-md">
@@ -128,9 +138,9 @@ export default function Navbar() {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z" />
             </svg>
-            {wishlist.length > 0 && (
+            {visibleWishlistCount > 0 && (
               <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B89758] px-1 text-[9px] font-bold text-white">
-                {wishlist.length}
+                {visibleWishlistCount}
               </span>
             )}
           </Link>
@@ -145,9 +155,9 @@ export default function Navbar() {
               <path d="M6 7h12l1 13H5L6 7Z" />
               <path d="M9 7a3 3 0 0 1 6 0" />
             </svg>
-            {cartCount > 0 && (
+            {visibleCartCount > 0 && (
               <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#141414] px-1 text-[9px] font-bold text-white">
-                {cartCount}
+                {visibleCartCount}
               </span>
             )}
           </Link>
@@ -161,9 +171,9 @@ export default function Navbar() {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z" />
             </svg>
-            {wishlist.length > 0 && (
+            {visibleWishlistCount > 0 && (
               <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B89758] px-1 text-[9px] font-bold text-white">
-                {wishlist.length}
+                {visibleWishlistCount}
               </span>
             )}
           </Link>
@@ -237,9 +247,9 @@ export default function Navbar() {
                         </svg>
                         <span>My Orders</span>
                       </span>
-                      {orders.length > 0 && (
+                      {visibleOrdersCount > 0 && (
                         <span className="rounded-full bg-[#B89758]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B89758]">
-                          {orders.length}
+                          {visibleOrdersCount}
                         </span>
                       )}
                     </Link>
@@ -255,9 +265,9 @@ export default function Navbar() {
                         </svg>
                         <span>My Wishlist</span>
                       </span>
-                      {wishlist.length > 0 && (
+                      {visibleWishlistCount > 0 && (
                         <span className="rounded-full bg-[#B89758]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B89758]">
-                          {wishlist.length}
+                          {visibleWishlistCount}
                         </span>
                       )}
                     </Link>
@@ -442,9 +452,9 @@ export default function Navbar() {
               className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
             >
               <span>My Orders</span>
-              {orders.length > 0 && (
+              {visibleOrdersCount > 0 && (
                 <span className="rounded-full bg-[#B89758]/15 px-2 py-0.5 text-[10px] font-semibold text-[#B89758]">
-                  {orders.length}
+                  {visibleOrdersCount}
                 </span>
               )}
             </Link>
@@ -454,9 +464,9 @@ export default function Navbar() {
               className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
             >
               <span>My Wishlist</span>
-              {wishlist.length > 0 && (
+              {visibleWishlistCount > 0 && (
                 <span className="rounded-full bg-[#B89758]/15 px-2 py-0.5 text-[10px] font-semibold text-[#B89758]">
-                  {wishlist.length}
+                  {visibleWishlistCount}
                 </span>
               )}
             </Link>
@@ -466,9 +476,9 @@ export default function Navbar() {
               className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-[#141414]/85 hover:bg-white/70"
             >
               <span>Shopping Bag</span>
-              {cartCount > 0 && (
+              {visibleCartCount > 0 && (
                 <span className="rounded-full bg-[#141414] px-2 py-0.5 text-[10px] font-semibold text-white">
-                  {cartCount}
+                  {visibleCartCount}
                 </span>
               )}
             </Link>
