@@ -123,6 +123,20 @@
   }
 }
 
+@keyframes trustMarquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.trust-marquee-track {
+  animation: trustMarquee 22s linear infinite;
+  will-change: transform;
+}
+
 /* Skip off-screen rendering cost until scrolled into view */
 .below-fold {
   content-visibility: auto;

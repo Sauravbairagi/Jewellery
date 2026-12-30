@@ -207,25 +207,31 @@ export default function MetalRatesPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#141414]/6">
-                      {history.history.map((entry, idx) => (
-                        <tr key={`${entry.effectiveDate || idx}-${idx}`}>
-                          <td className="py-3 pr-4 text-xs text-[#141414]/65">
-                            {entry.effectiveDate
-                              ? new Date(entry.effectiveDate).toLocaleDateString("en-IN", {
-                                  day: "numeric",
-                                  month: "short",
-                                  year: "numeric",
-                                })
-                              : "—"}
-                          </td>
-                          <td className="py-3 pr-4 font-semibold text-[#141414]">
-                            {formatINR(entry.ratePerGram)}
-                          </td>
-                          <td className="py-3 text-xs text-[#141414]/60">
-                            {entry.note || "Rate update"}
-                          </td>
-                        </tr>
-                      ))}
+                      {history.history.map((entry, idx) => {
+                        const timestamp = entry.changedAt || entry.effectiveDate;
+                        return (
+                          <tr key={entry._id || `${timestamp || idx}-${idx}`}>
+                            <td className="py-3 pr-4 text-xs text-[#141414]/65">
+                              {timestamp
+                                ? new Date(timestamp).toLocaleString("en-IN", {
+                                    day: "numeric",
+                                    month: "short",
+                                    year: "numeric",
+                                    ...(entry.changedAt
+                                      ? { hour: "2-digit", minute: "2-digit" }
+                                      : {}),
+                                  })
+                                : "—"}
+                            </td>
+                            <td className="py-3 pr-4 font-semibold text-[#141414]">
+                              {formatINR(entry.ratePerGram)}
+                            </td>
+                            <td className="py-3 text-xs text-[#141414]/60">
+                              {entry.note || "Rate update"}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

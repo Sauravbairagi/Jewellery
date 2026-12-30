@@ -59,6 +59,7 @@ function ProfileContent() {
   const {
     authUser,
     isAuthenticated,
+    authChecked,
     logout,
     profile,
     updateProfile,
@@ -383,7 +384,7 @@ function ProfileContent() {
       </nav>
 
       {/* Sign-in prompt when browsing as guest */}
-      {!isAuthenticated && (
+      {authChecked && !isAuthenticated && (
         <div className="mb-6 flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#B89758]/35 bg-[#f7f2e8] px-5 py-4 sm:flex-row sm:items-center">
           <div>
             <p className="text-sm font-semibold text-[#141414]">
@@ -413,7 +414,13 @@ function ProfileContent() {
                 <h1 className="heading-serif text-3xl font-medium sm:text-4xl">
                   {displayName}
                 </h1>
-                <Badge tone="gold">{isAuthenticated ? "Verified Member" : "Guest"}</Badge>
+                <Badge tone="gold">
+                  {isAuthenticated
+                    ? "Verified Member"
+                    : authChecked
+                    ? "Guest"
+                    : "Verifying…"}
+                </Badge>
               </div>
               <p className="mt-1 text-sm text-[#FAF8F5]/65">
                 {authUser?.email ||
@@ -517,7 +524,9 @@ function ProfileContent() {
                 <p className="mt-1 text-xs text-[#141414]/55">
                   {isAuthenticated
                     ? "Synced with your Aurelia account (PATCH /users/me)."
-                    : "Saved locally in your browser until you sign in."}
+                    : authChecked
+                    ? "Saved locally in your browser until you sign in."
+                    : "Verifying your account session…"}
                 </p>
               </div>
               {!editing && (
@@ -1017,7 +1026,11 @@ function ProfileContent() {
         {tab === "appointments" && (
           <section className="max-w-3xl space-y-6">
             <h2 className="heading-serif text-2xl font-medium">My Appointments</h2>
-            {!isAuthenticated ? (
+            {!authChecked ? (
+              <div className="rounded-3xl border border-[#141414]/10 bg-white py-14 text-center text-xs text-[#141414]/50">
+                Checking your account session…
+              </div>
+            ) : !isAuthenticated ? (
               <div className="rounded-3xl border border-dashed border-[#141414]/20 py-14 text-center">
                 <p className="text-sm text-[#141414]/60">
                   Sign in to book and manage private jewellery consultations.
@@ -1120,7 +1133,11 @@ function ProfileContent() {
         {tab === "support" && (
           <section className="max-w-3xl space-y-6">
             <h2 className="heading-serif text-2xl font-medium">Support Tickets</h2>
-            {!isAuthenticated ? (
+            {!authChecked ? (
+              <div className="rounded-3xl border border-[#141414]/10 bg-white py-14 text-center text-xs text-[#141414]/50">
+                Checking your account session…
+              </div>
+            ) : !isAuthenticated ? (
               <div className="rounded-3xl border border-dashed border-[#141414]/20 py-14 text-center">
                 <p className="text-sm text-[#141414]/60">
                   Sign in to raise a support ticket or track existing requests.

@@ -186,7 +186,14 @@ export interface ApiRateHistory {
   metal: ApiMetal;
   purity: string;
   currentRatePerGram: number;
-  history: Array<{ ratePerGram: number; effectiveDate?: string; note?: string }>;
+  history: Array<{
+    _id?: string;
+    ratePerGram: number;
+    source?: string;
+    effectiveDate?: string;
+    changedAt?: string;
+    note?: string;
+  }>;
 }
 
 export interface ApiPricingBreakup {

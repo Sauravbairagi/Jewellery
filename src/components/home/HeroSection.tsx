@@ -128,6 +128,9 @@ export default function HeroSection() {
       },
       image: item.imageUrl!,
       mobileImage: (item.metadata?.mobileImageUrl as string) || item.imageUrl!,
+      mobileObjectPos: item.metadata?.mobileImageUrl
+        ? "object-center"
+        : "object-right",
       imageAlt: item.title,
     }));
   }, [cms]);

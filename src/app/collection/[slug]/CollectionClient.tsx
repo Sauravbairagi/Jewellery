@@ -1,7 +1,7 @@
 // src/app/collection/[slug]/CollectionClient.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import ProductCard from "@/components/product/ProductCard";
 import FilterSidebar, {
@@ -13,6 +13,13 @@ import { mapApiProduct, uiMetalToApi } from "@/lib/api/adapters";
 import type { Product } from "@/types/jewellery";
 
 type SortKey = "featured" | "price-asc" | "price-desc" | "rating";
+
+const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
+  { value: "featured", label: "Sort: Featured" },
+  { value: "price-asc", label: "Price: Low to High" },
+  { value: "price-desc", label: "Price: High to Low" },
+  { value: "rating", label: "Top Rated" },
+];
 
 export default function CollectionClient({
   activeCategory,
@@ -27,8 +34,31 @@ export default function CollectionClient({
     occasions: initialOccasion ? [initialOccasion] : [],
   }));
   const [sortBy, setSortBy] = useState<SortKey>("featured");
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef<HTMLDivElement>(null);
   const [remoteProducts, setRemoteProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!sortOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (sortRef.current && !sortRef.current.contains(e.target as Node)) {
+        setSortOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSortOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [sortOpen]);
+
+  const activeSortLabel =
+    SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? "Sort: Featured";
 
   // Strictly live backend filter & sort (GET /products)
   useEffect(() => {
@@ -95,17 +125,81 @@ export default function CollectionClient({
             )}
           </p>
 
-          <select
-            aria-label="Sort products"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className="h-9 rounded-full border border-[#141414]/15 bg-white px-4 text-xs font-medium text-[#141414] outline-none focus:border-[#B89758]"
-          >
-            <option value="featured">Sort: Featured</option>
-            <option value="price-asc">Price: Low to High</option>
-            <option value="price-desc">Price: High to Low</option>
-            <option value="rating">Top Rated</option>
-          </select>
+          <div ref={sortRef} className="relative">
+            <button
+              type="button"
+              aria-label="Sort products"
+              aria-haspopup="listbox"
+              aria-expanded={sortOpen}
+              onClick={() => setSortOpen((open) => !open)}
+              className={`flex h-9 items-center gap-2 whitespace-nowrap rounded-full border bg-white px-4 text-xs font-medium text-[#141414] transition-colors ${
+                sortOpen
+                  ? "border-[#B89758] ring-2 ring-[#B89758]/15"
+                  : "border-[#141414]/15 hover:border-[#B89758]/60"
+              }`}
+            >
+              <span>{activeSortLabel}</span>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`text-[#141414]/60 transition-transform duration-200 ${
+                  sortOpen ? "rotate-180 text-[#B89758]" : ""
+                }`}
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+
+            {sortOpen && (
+              <ul
+                role="listbox"
+                aria-label="Sort options"
+                className="absolute right-0 z-30 mt-2 w-48 max-w-[calc(100vw-2rem)] origin-top-right animate-[fadeIn_160ms_ease-out] rounded-2xl border border-[#141414]/10 bg-white p-1.5 shadow-[0_12px_32px_rgba(20,20,20,0.12)]"
+              >
+                {SORT_OPTIONS.map((option) => {
+                  const selected = option.value === sortBy;
+                  return (
+                    <li key={option.value} role="option" aria-selected={selected}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSortBy(option.value);
+                          setSortOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition-colors ${
+                          selected
+                            ? "bg-[#FAF8F5] font-semibold text-[#141414]"
+                            : "font-medium text-[#141414]/70 hover:bg-[#FAF8F5]/70 hover:text-[#141414]"
+                        }`}
+                      >
+                        <span>{option.label}</span>
+                        {selected && (
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#B89758"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M20 6 9 17l-5-5" />
+                          </svg>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
 
         {loading ? (

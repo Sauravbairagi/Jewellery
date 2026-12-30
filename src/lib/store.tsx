@@ -13,7 +13,7 @@ import {
 } from "react";
 import type { CartItem, Order, SavedAddress, UserProfile } from "@/types/jewellery";
 // import { PROMO_CODES } from "@/data/products"; // Hardcoded fallback disabled — loaded strictly from backend
-import { getAccessToken, setAccessToken } from "@/lib/api/client";
+import { ApiError, getAccessToken, setAccessToken } from "@/lib/api/client";
 import {
   authApi,
   cartApi,
@@ -94,6 +94,7 @@ const CART_KEY = "aurelia.cart.v1";
 const WISHLIST_KEY = "aurelia.wishlist.v1";
 const PROMO_KEY = "aurelia.promo.v1";
 const PROFILE_KEY = "aurelia.profile.v1";
+const SESSION_HINT_KEY = "aurelia.auth.had_session.v1";
 const ADDRESSES_KEY = "aurelia.addresses.v1";
 const ORDERS_KEY = "aurelia.orders.v1";
 const STORE_EVENT = "aurelia:storage";
@@ -374,14 +375,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Hydrate authenticated session asynchronously if an access token exists
+  // Hydrate authenticated session asynchronously if an access token or refresh cookie exists
   useEffect(() => {
     let active = true;
     const token = getAccessToken();
+
     if (!token) {
-      Promise.resolve().then(() => {
-        if (active) setAuthChecked(true);
-      });
+      const hadSession = readSnapshot<string | null>(SESSION_HINT_KEY, null) === "1";
+      const savedProfile = readSnapshot<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
+      if (!hadSession && !savedProfile.email) {
+        Promise.resolve().then(() => {
+          if (active) setAuthChecked(true);
+        });
+        return () => {
+          active = false;
+        };
+      }
+
+      // Recover session via HTTP-only refresh cookie if a previous bug cleared accessToken
+      authApi
+        .refresh()
+        .then(async (res) => {
+          if (!active || !res?.accessToken) return;
+          setAccessToken(res.accessToken);
+          writeStorage<string | null>(SESSION_HINT_KEY, "1");
+          if (res.user) {
+            setAuthUser(res.user);
+            await syncAccountData();
+          } else {
+            const { user } = await authApi.me();
+            if (!active) return;
+            setAuthUser(user);
+            await syncAccountData();
+          }
+        })
+        .catch((err) => {
+          if (err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+            // No valid refresh cookie — clear stale ghost profile and session hint
+            writeStorage<string | null>(SESSION_HINT_KEY, null);
+            writeStorage<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
+          }
+        })
+        .finally(() => {
+          if (active) setAuthChecked(true);
+        });
+
       return () => {
         active = false;
       };
@@ -394,9 +432,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setAuthUser(user);
         await syncAccountData();
       })
-      .catch(() => {
-        setAccessToken(null);
-        if (active) setAuthUser(null);
+      .catch((err) => {
+        if (err instanceof ApiError && (err.statusCode === 401 || err.statusCode === 403)) {
+          // Token is invalid/expired and silent refresh failed — clear stale session cleanly
+          setAccessToken(null);
+          if (active) setAuthUser(null);
+          writeStorage<string | null>(SESSION_HINT_KEY, null);
+          writeStorage<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
+        }
+        // On transient network/5xx errors, keep the stored token and cached profile intact
       })
       .finally(() => {
         if (active) setAuthChecked(true);
@@ -448,6 +492,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const guestCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
       const res = await authApi.login({ email, password });
       setAccessToken(res.accessToken);
+      writeStorage<string | null>(SESSION_HINT_KEY, "1");
       setAuthUser(res.user);
       const current = readSnapshot<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
       writeStorage<UserProfile>(PROFILE_KEY, {
@@ -472,6 +517,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const guestCart = readSnapshot<CartItem[]>(CART_KEY, EMPTY_CART);
       const res = await authApi.register(body);
       setAccessToken(res.accessToken);
+      writeStorage<string | null>(SESSION_HINT_KEY, "1");
       setAuthUser(res.user);
       writeStorage<UserProfile>(PROFILE_KEY, {
         ...DEFAULT_PROFILE,
@@ -493,6 +539,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     setAccessToken(null);
     setAuthUser(null);
+    writeStorage<string | null>(SESSION_HINT_KEY, null);
     writeStorage<UserProfile>(PROFILE_KEY, DEFAULT_PROFILE);
   }, []);
 

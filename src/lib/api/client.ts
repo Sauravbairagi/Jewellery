@@ -93,7 +93,9 @@ async function silentRefreshToken(): Promise<string | null> {
           credentials: "include",
         });
         if (!res.ok) {
-          setAccessToken(null);
+          if (res.status === 401 || res.status === 403) {
+            setAccessToken(null);
+          }
           return null;
         }
         const json = (await res.json()) as ApiResponse<{ accessToken?: string }>;

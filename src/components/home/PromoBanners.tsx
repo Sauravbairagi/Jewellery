@@ -3,7 +3,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Button from "@/components/ui/Button";
 import { useStorefrontCms } from "@/lib/api/useStorefrontCms";
 
@@ -18,6 +18,7 @@ interface BannerSlide {
   promoChip?: string;
   image: string;
   mobileImage: string;
+  mobileObjectPos?: string;
   imageAlt: string;
 }
 
@@ -103,13 +104,15 @@ export default function PromoBanners() {
       promoChip: item.badge,
       image: item.imageUrl!,
       mobileImage: (item.metadata?.mobileImageUrl as string) || item.imageUrl!,
+      mobileObjectPos: item.metadata?.mobileImageUrl
+        ? "object-center"
+        : "object-right scale-[1.14] -translate-x-[5%]",
       imageAlt: item.title,
     }));
   }, [cms]);
 
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
-  const touchStartX = useRef<number | null>(null);
 
   const count = slides.length;
   const safeActive = count > 0 ? active % count : 0;
@@ -132,22 +135,6 @@ export default function PromoBanners() {
     return () => clearInterval(timer);
   }, [paused, count]);
 
-  const onTouchStart = (e: React.TouchEvent) => {
-    setPaused(true);
-    touchStartX.current = e.touches[0].clientX;
-  };
-
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const start = touchStartX.current;
-    touchStartX.current = null;
-    if (start !== null) {
-      const delta = start - e.changedTouches[0].clientX;
-      if (delta > 50) next();
-      else if (delta < -50) prev();
-    }
-    setPaused(false);
-  };
-
   if (count === 0) {
     return null;
   }
@@ -161,9 +148,6 @@ export default function PromoBanners() {
         className="group relative overflow-hidden rounded-[1.75rem] border border-[#141414]/8 bg-[#ece5d8] shadow-sm sm:rounded-[2rem]"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-        onTouchCancel={() => setPaused(false)}
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === "ArrowRight") next();
@@ -191,7 +175,7 @@ export default function PromoBanners() {
                     loading="lazy"
                     decoding="async"
                     sizes="(max-width: 767px) 100vw, 1px"
-                    className="object-cover"
+                    className={`object-cover ${slide.mobileObjectPos ?? "object-center"}`}
                   />
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#ece5d8] to-transparent" />
                 </div>
@@ -294,8 +278,8 @@ export default function PromoBanners() {
           </svg>
         </button>
 
-        {/* Bottom indicator pills */}
-        <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#141414]/10 bg-white/80 px-3 py-1.5 backdrop-blur-sm">
+        {/* Bottom indicator pills (auto-only on mobile/tablet; interactive on desktop) */}
+        <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#141414]/10 bg-white/80 px-3 py-1.5 backdrop-blur-sm lg:pointer-events-auto">
           {slides.map((s, i) => {
             const isActive = i === safeActive;
             return (
