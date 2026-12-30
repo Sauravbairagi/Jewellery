@@ -89,7 +89,7 @@ export default function CheckoutPage() {
 
   // Delivery & Payment
   const [deliverySpeed, setDeliverySpeed] = useState<"standard" | "express">("standard");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("upi");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [upiId, setUpiId] = useState("");
   const [giftNote, setGiftNote] = useState("");
 
@@ -293,8 +293,10 @@ export default function CheckoutPage() {
       }
     }
 
-    if (paymentMethod === "upi" && upiId.trim() && !upiId.includes("@")) {
-      setFormError("Please enter a valid UPI ID (e.g. name@upi).");
+    if (paymentMethod !== "cod") {
+      setFormError(
+        "Online payments (UPI, Card, Net Banking) are temporarily unavailable. Please select Pay on Delivery."
+      );
       return;
     }
 
@@ -647,7 +649,7 @@ export default function CheckoutPage() {
 
       <form onSubmit={handleSubmit} className="grid gap-10 lg:grid-cols-12">
         {/* Left: Checkout Steps */}
-        <div className="space-y-6 lg:col-span-7 xl:col-span-8">
+        <div className="min-w-0 space-y-6 lg:col-span-7 xl:col-span-8">
           {/* Step 1: Contact Details */}
           <section className="rounded-3xl border border-[#141414]/10 bg-white p-6">
             <h2 className="heading-serif flex items-center gap-3 text-2xl font-medium text-[#141414]">
@@ -880,7 +882,7 @@ export default function CheckoutPage() {
 
             {/* Payment Tabs */}
             <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#141414]/55">
-              Payment Method (Demo UI)
+              Payment Method
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {(
@@ -890,21 +892,39 @@ export default function CheckoutPage() {
                   ["netbanking", "Net Banking"],
                   ["cod", "Pay on Delivery"],
                 ] as [PaymentMethod, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setPaymentMethod(id)}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors ${
-                    paymentMethod === id
-                      ? "border-[#141414] bg-[#141414] text-[#FAF8F5]"
-                      : "border-[#141414]/15 text-[#141414]/75 hover:border-[#B89758]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              ).map(([id, label]) => {
+                const blocked = id !== "cod";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={blocked}
+                    aria-disabled={blocked}
+                    title={blocked ? "Temporarily unavailable" : undefined}
+                    onClick={() => {
+                      if (!blocked) setPaymentMethod(id);
+                    }}
+                    className={`rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors ${
+                      blocked
+                        ? "cursor-not-allowed border-[#141414]/10 bg-[#FAF8F5] text-[#141414]/35"
+                        : paymentMethod === id
+                        ? "border-[#141414] bg-[#141414] text-[#FAF8F5]"
+                        : "border-[#141414]/15 text-[#141414]/75 hover:border-[#B89758]"
+                    }`}
+                  >
+                    <span className="block">{label}</span>
+                    {blocked && (
+                      <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wider text-[#141414]/40">
+                        Unavailable
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
+            <p className="mt-2.5 text-[11px] text-[#141414]/55">
+              Online payments (UPI, Card, Net Banking) are temporarily unavailable. Please use Pay on Delivery.
+            </p>
 
             {paymentMethod === "upi" && (
               <div className="mt-4">
@@ -968,15 +988,15 @@ export default function CheckoutPage() {
           </section>
 
           {formError && (
-            <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-700">
+            <div className="break-words [overflow-wrap:anywhere] rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 sm:px-5">
               {formError}
             </div>
           )}
         </div>
 
         {/* Right: Sticky Order Summary */}
-        <aside className="lg:col-span-5 xl:col-span-4">
-          <div className="sticky top-24 space-y-5 rounded-3xl border border-[#141414]/10 bg-white p-6 shadow-sm">
+        <aside className="min-w-0 lg:col-span-5 xl:col-span-4">
+          <div className="sticky top-24 min-w-0 space-y-5 rounded-3xl border border-[#141414]/10 bg-white p-4 shadow-sm sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="heading-serif text-2xl font-medium">Order Summary</h2>
               <Link href="/cart" className="text-xs text-[#B89758] underline">
@@ -1042,9 +1062,15 @@ export default function CheckoutPage() {
                       value={promoCode}
                       onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
                       placeholder="Enter coupon code"
-                      className="h-9 flex-1 rounded-full border border-[#141414]/15 bg-white px-3.5 text-xs outline-none focus:border-[#B89758]"
+                      className="h-9 min-w-0 flex-1 rounded-full border border-[#141414]/15 bg-white px-3.5 text-xs outline-none focus:border-[#B89758]"
                     />
-                    <Button type="button" size="sm" variant="gold" onClick={onApplyPromo}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="gold"
+                      onClick={onApplyPromo}
+                      className="shrink-0"
+                    >
                       Apply
                     </Button>
                   </div>
@@ -1111,7 +1137,11 @@ export default function CheckoutPage() {
               </p>
             </dl>
 
-            {isAuthenticated ? (
+            {!authChecked ? (
+              <Button type="button" fullWidth variant="primary" size="lg" disabled>
+                Checking session…
+              </Button>
+            ) : isAuthenticated ? (
               <Button type="submit" fullWidth variant="primary" size="lg" disabled={submitting}>
                 {submitting ? "Processing…" : `Place Order · ${formatINR(grandTotal)}`}
               </Button>
