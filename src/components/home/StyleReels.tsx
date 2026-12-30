@@ -211,7 +211,7 @@ export default function StyleReels() {
   }
 
   return (
-    <section className="container-luxury py-12 md:py-16" aria-label="Style stories">
+    <section className="container-luxury pt-12 pb-0 md:pt-16 md:pb-0" aria-label="Style stories">
       <div className="mb-8 flex items-end justify-between gap-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#B89758]">
@@ -244,10 +244,10 @@ export default function StyleReels() {
         </div>
       </div>
 
-      {/* Horizontal sliding row */}
+      {/* Horizontal sliding row (scrollbar hidden on all screens) */}
       <div
         ref={trackRef}
-        className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:[scrollbar-width:auto] sm:[&::-webkit-scrollbar]:block"
+        className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-0 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {reels.map((reel) => (
           <ReelCard key={reel.id} reel={reel} />

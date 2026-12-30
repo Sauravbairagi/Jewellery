@@ -83,30 +83,39 @@ export default function ShopByOccasion() {
         </Link>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:gap-x-6 lg:grid-cols-6 lg:gap-x-5">
         {items.map((item) => (
           <Link
             key={item.name}
             href={item.href}
-            className="group relative overflow-hidden rounded-2xl border border-[#141414]/8 bg-[#efe9df] img-zoom"
+            className="group flex flex-col items-center text-center"
           >
-            <div className="relative aspect-[4/5]">
-              <Image
-                src={item.image}
-                alt={`${item.name} jewellery`}
-                fill
-                unoptimized={item.image.startsWith("data:")}
-                sizes="(max-width: 768px) 50vw, 33vw"
-                className="object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5">
-                <h3 className="heading-serif text-xl font-medium text-white sm:text-2xl lg:text-3xl">
-                  {item.name}
-                </h3>
-                <p className="mt-1 text-xs text-[#e5cfa1]">{item.subtitle}</p>
+            {/* Heritage arch frame — image stays 100% clean with zero text overlay */}
+            <div className="w-full rounded-b-xl rounded-t-full border border-[#B89758]/25 p-1.5 transition-colors duration-300 group-hover:border-[#B89758]">
+              <div className="relative aspect-[3/4] w-full overflow-hidden rounded-b-lg rounded-t-full bg-[#efe9df] img-zoom">
+                <Image
+                  src={item.image}
+                  alt={`${item.name} jewellery`}
+                  fill
+                  unoptimized={item.image.startsWith("data:")}
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 17vw"
+                  className="object-cover"
+                />
               </div>
             </div>
+
+            <h3 className="heading-serif mt-4 text-xl font-medium leading-tight text-[#141414] transition-colors group-hover:text-[#B89758]">
+              {item.name}
+            </h3>
+            <span
+              aria-hidden="true"
+              className="mt-1.5 h-px w-6 bg-[#B89758]/50 transition-all duration-300 group-hover:w-12 group-hover:bg-[#B89758]"
+            />
+            {item.subtitle && (
+              <p className="mt-1.5 text-[11px] tracking-wide text-[#141414]/55">
+                {item.subtitle}
+              </p>
+            )}
           </Link>
         ))}
       </div>

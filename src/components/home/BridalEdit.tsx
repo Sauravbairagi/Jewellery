@@ -40,51 +40,92 @@ export default function BridalEdit() {
     return null;
   }
 
+  const NUMERALS = ["I", "II", "III"];
+
   return (
-    <section className="bg-[#141414] py-20 text-[#FAF8F5]">
+    <section className="relative overflow-hidden bg-[#141414] py-20 text-[#FAF8F5] md:py-24">
       <div className="container-luxury">
-        <div className="mb-12 text-center">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#B89758]">
-            The Bridal Edit
-          </p>
+        <div className="mb-14 text-center">
+          <div className="flex items-center justify-center gap-3">
+            <span aria-hidden="true" className="h-px w-8 bg-[#B89758]/60" />
+            <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#B89758]">
+              The Bridal Edit
+            </p>
+            <span aria-hidden="true" className="h-px w-8 bg-[#B89758]/60" />
+          </div>
           <h2 className="heading-serif mt-3 text-4xl font-medium sm:text-5xl">
-            For the most cherished day
+            For the most <span className="italic text-[#e5cfa1]">cherished</span> day
           </h2>
-          <p className="mx-auto mt-4 max-w-lg text-sm leading-relaxed text-[#FAF8F5]/65">
+          <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-[#FAF8F5]/60">
             Handcrafted bridal ensembles in 22K gold with kundan, polki and
             certified diamonds — made to become heirlooms.
           </p>
         </div>
 
-        <div className="grid gap-6 md:grid-cols-3">
-          {bridal.map((p) => (
-            <Link
-              key={p.id}
-              href={`/product/${p.slug}`}
-              className="group relative overflow-hidden rounded-2xl img-zoom"
-            >
-              <div className="relative aspect-[4/5] bg-[#2a2a2a]">
-                {p.images[0] ? (
-                  <Image
-                    src={p.images[0]}
-                    alt={p.name}
-                    fill
-                    unoptimized={p.images[0].startsWith("data:")}
-                    sizes="(max-width: 768px) 100vw, 33vw"
-                    className="object-cover"
+        {/* Staggered Royal Triptych with spotlight hover dimming — zero text on images */}
+        <div className="group/triptych grid items-start gap-10 md:grid-cols-3 md:gap-8 lg:gap-12">
+          {bridal.map((p, idx) => {
+            const isCenter = idx === 1;
+            return (
+              <Link
+                key={p.id}
+                href={`/product/${p.slug}`}
+                className={`group flex flex-col items-center text-center transition-opacity duration-500 group-hover/triptych:opacity-55 hover:!opacity-100 ${
+                  isCenter ? "md:-mt-4" : "md:mt-12"
+                }`}
+              >
+                {/* Numeral ornament above piece */}
+                <span className="heading-serif mb-3 text-xs tracking-[0.32em] text-[#B89758]/80 transition-colors group-hover:text-[#e5cfa1]">
+                  {NUMERALS[idx] || idx + 1}
+                </span>
+
+                {/* Framed image with offset gold ghost border */}
+                <div className="relative w-full">
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 rounded-sm border border-[#B89758]/30 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isCenter
+                        ? "translate-x-2.5 translate-y-2.5 group-hover:translate-x-3.5 group-hover:translate-y-3.5"
+                        : "-translate-x-2 translate-y-2 group-hover:-translate-x-3 group-hover:translate-y-3"
+                    }`}
                   />
-                ) : null}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
-                <div className="absolute bottom-0 p-5">
-                  <h3 className="heading-serif text-2xl font-semibold">{p.name}</h3>
-                  <p className="mt-1 text-xs text-[#B89758]">{p.subtitle}</p>
+                  <div
+                    className={`relative w-full overflow-hidden rounded-sm bg-[#24211d] img-zoom ${
+                      isCenter ? "aspect-[3/3.9]" : "aspect-[4/4.6]"
+                    }`}
+                  >
+                    {p.images[0] ? (
+                      <Image
+                        src={p.images[0]}
+                        alt={p.name}
+                        fill
+                        unoptimized={p.images[0].startsWith("data:")}
+                        sizes="(max-width: 768px) 100vw, 33vw"
+                        className="object-cover"
+                      />
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            </Link>
-          ))}
+
+                {/* Airy caption below image */}
+                <div className="mt-7 flex w-full flex-col items-center px-2">
+                  <span
+                    aria-hidden="true"
+                    className="mb-3 h-px w-10 bg-gradient-to-r from-transparent via-[#B89758] to-transparent transition-all duration-500 group-hover:w-20"
+                  />
+                  <h3 className="heading-serif text-2xl font-medium leading-snug text-[#FAF8F5] transition-colors group-hover:text-[#e5cfa1]">
+                    {p.name}
+                  </h3>
+                  <p className="mt-1.5 text-[11px] uppercase tracking-[0.2em] text-[#FAF8F5]/50">
+                    {p.subtitle}
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
         </div>
 
-        <div className="mt-12 text-center">
+        <div className="mt-16 text-center">
           <Link href="/collection/bridal">
             <Button variant="gold" size="lg">Explore Bridal Sets</Button>
           </Link>
